@@ -1,0 +1,19 @@
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.ipynb_checkpoints/
+.streamlit/config.toml
+
+# macOS files
+.DS_Store
+
+# Generated spreadsheet reports (F&O Tracker outputs)
+fno_extremes_tracker_*.csv
+fno_extremes_tracker_*.xlsx
+fno_extremes_tracker.csv
+fno_extremes_tracker_may_2026.csv
+fno_extremes_tracker_may_2026.xlsx
+fno_extremes_tracker_may_2026_tradingview.csv
+fno_extremes_tracker_may_2026_tradingview.xlsx
