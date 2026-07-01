@@ -85,10 +85,15 @@ def calculate_extremes(start_date, end_date, symbols, source="yfinance", progres
             print(f"\nStep 2: Preparing TradingView connection...")
             
         import ssl
-        import websocket
         try:
+            import websocket
             orig = websocket.create_connection
             websocket.create_connection = lambda *a, **k: orig(*a, **{**k, 'sslopt': {**k.get('sslopt', {}), 'cert_reqs': ssl.CERT_NONE, 'check_hostname': False}})
+        except ImportError:
+            raise ImportError(
+                "Error: 'websocket-client' library is not installed. Install using:\n"
+                "pip install websocket-client"
+            )
         except Exception as e:
             if not progress_callback:
                 print(f"Warning: Could not apply WebSocket SSL bypass: {e}")

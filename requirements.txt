@@ -4,3 +4,5 @@ yfinance>=0.2.30
 pandas_market_calendars>=4.3.0
 openpyxl>=3.1.0
 plotly>=5.18.0
+websocket-client>=1.6.0
+git+https://github.com/rongardF/tvdatafeed.git
