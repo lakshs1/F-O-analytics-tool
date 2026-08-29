@@ -301,10 +301,19 @@ with st.spinner(f"Fetching {underlying} options data for {trade_date_str}..."):
 
 raw_pd = raw_data.to_pandas() if raw_data.height > 0 else pd.DataFrame()
 
-# Derived Metrics
-spot_val = 24500.0 if underlying == "NIFTY" else 52000.0 if underlying == "BANKNIFTY" else 23100.0 if underlying == "FINNIFTY" else 1500.0
 calls_df = raw_pd[raw_pd["Type"] == "CE"] if not raw_pd.empty else pd.DataFrame()
 puts_df = raw_pd[raw_pd["Type"] == "PE"] if not raw_pd.empty else pd.DataFrame()
+
+# Derived Metrics for the Chosen Historical Date
+spot_val = 0.0
+if not raw_pd.empty and not calls_df.empty and not puts_df.empty:
+    merged_atm = pd.merge(calls_df[['StrikePrice', 'LTP']], puts_df[['StrikePrice', 'LTP']], on='StrikePrice', suffixes=('_ce', '_pe'))
+    if not merged_atm.empty:
+        merged_atm['price_diff'] = (merged_atm['LTP_ce'] - merged_atm['LTP_pe']).abs()
+        spot_val = float(merged_atm.sort_values('price_diff').iloc[0]['StrikePrice'])
+if spot_val == 0.0:
+    spot_val = float(raw_pd['StrikePrice'].median()) if not raw_pd.empty else (24500.0 if underlying == "NIFTY" else 52000.0 if underlying == "BANKNIFTY" else 2450.0)
+
 
 total_call_oi = float(calls_df["OpenInterest"].sum()) if not calls_df.empty else 0.0
 total_put_oi = float(puts_df["OpenInterest"].sum()) if not puts_df.empty else 0.0
