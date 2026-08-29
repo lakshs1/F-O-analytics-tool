@@ -326,15 +326,15 @@ if fetch_error:
 st.markdown("### 🕯️ Contract Price Fluctuation & Candlestick Analysis")
 st.markdown("Track multi-day price swings, volatility, and volume across a custom date range for an exact contract.")
 
-# Default range: 7 days prior up to the expiry date (or selected date)
+# Default range: Start at trade_date and end at expiry date (or vice versa)
 exp_dt_obj = None
 try:
     exp_dt_obj = datetime.datetime.strptime(expiry, "%Y-%m-%d").date()
 except Exception:
     exp_dt_obj = trade_date
 
-default_range_start = max(datetime.date(2024, 1, 1), trade_date - datetime.timedelta(days=7))
-default_range_end = exp_dt_obj
+default_range_start = min(trade_date, exp_dt_obj)
+default_range_end = max(trade_date, exp_dt_obj)
 
 c_range1, c_range2, c_range3, c_range4, c_range5 = st.columns([2, 2, 2, 2, 2])
 with c_range1:
@@ -346,15 +346,27 @@ with c_range2:
 with c_range3:
     chart_style = st.selectbox("Chart Type", ["🕯️ Candlestick Chart", "📈 Line Chart (Close)", "📊 OHLC Bar Chart"], index=0)
 with c_range4:
-    # Pick a strike to track (defaults to middle strike or chosen strike)
+    # Pick a strike to track (defaults to strike_choice if selected, or ATM/middle strike)
     if strikes:
-        default_idx = min(len(strikes) // 2, len(strikes) - 1)
-        tracking_strike = st.selectbox("Tracking Strike", [str(s) for s in strikes], index=default_idx)
+        strike_str_list = [str(s) for s in strikes]
+        if strike_choice in strike_str_list:
+            selected_idx = strike_str_list.index(strike_choice)
+        elif settle_val is not None:
+            # Find strike closest to settle_val
+            closest_strike = min(strikes, key=lambda x: abs(x - settle_val))
+            selected_idx = strike_str_list.index(str(closest_strike))
+        else:
+            selected_idx = min(len(strikes) // 2, len(strikes) - 1)
+        tracking_strike = st.selectbox("Tracking Strike", strike_str_list, index=selected_idx)
     else:
-        tracking_strike = "25000"
+        tracking_strike = st.text_input("Tracking Strike", value=strike_choice if strike_choice != "All" else "8000")
 with c_range5:
     tracking_opt = st.selectbox("Contract Type", ["CE (Call Option)", "PE (Put Option)"], index=0)
     tracking_opt_type = "CE" if "CE" in tracking_opt else "PE"
+
+# Ensure range_from <= range_to
+if range_from > range_to:
+    range_from_str, range_to_str = range_to_str, range_from_str
 
 # Fetch multi-day time-series for the exact contract
 range_df = pl.DataFrame()
