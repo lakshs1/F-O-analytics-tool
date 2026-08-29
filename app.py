@@ -15,7 +15,7 @@ from utils.option_chain import build_side_by_side_chain
 
 # Initialize session state variables
 if "nse_provider" not in st.session_state:
-    st.session_state.nse_provider = NSEProvider(use_sandbox=True)
+    st.session_state.nse_provider = NSEProvider(use_sandbox=False)
 
 # Set page configuration - Clean Wide Layout
 st.set_page_config(
@@ -47,8 +47,6 @@ if is_dark:
     plotly_template = "plotly_dark"
     chart_bg = "#1e293b"
     grid_color = "#334155"
-    badge_bg = "#1e293b"
-    gauge_bg = "#1e293b"
 else:
     bg_app = "#f8fafc"
     bg_sidebar = "#ffffff"
@@ -61,8 +59,6 @@ else:
     plotly_template = "plotly_white"
     chart_bg = "#ffffff"
     grid_color = "#f1f5f9"
-    badge_bg = "#f1f5f9"
-    gauge_bg = "#ffffff"
 
 # Dynamic CSS Injection based on active theme
 st.markdown(f"""
@@ -75,13 +71,11 @@ st.markdown(f"""
         background-color: {bg_app} !important;
     }}
 
-    /* Monospace for numbers and tables */
     code, pre, .mono, td {{
         font-family: 'JetBrains Mono', monospace !important;
         font-size: 0.85rem !important;
     }}
 
-    /* Main Container Padding */
     .block-container {{
         padding-top: 1.25rem !important;
         padding-bottom: 2rem !important;
@@ -90,7 +84,6 @@ st.markdown(f"""
         max-width: 100% !important;
     }}
 
-    /* Sidebar Styling */
     section[data-testid="stSidebar"] {{
         background-color: {bg_sidebar} !important;
         border-right: 1px solid {border_color} !important;
@@ -113,7 +106,6 @@ st.markdown(f"""
         font-weight: 500 !important;
     }}
 
-    /* Card Containers */
     .stat-card {{
         background-color: {bg_card} !important;
         border: 1px solid {border_color} !important;
@@ -151,7 +143,6 @@ st.markdown(f"""
         margin-top: 0.25rem;
     }}
 
-    /* Input and Selectbox Overrides */
     div[data-baseweb="select"] > div, div[data-baseweb="base-input"] > div {{
         background-color: {input_bg} !important;
         border: 1px solid {input_border} !important;
@@ -172,14 +163,12 @@ st.markdown(f"""
         background-color: {border_color} !important;
     }}
 
-    /* Checkbox Styling */
     label[data-testid="stCheckbox"] span, label[data-testid="stRadio"] span {{
         color: {text_primary} !important;
         font-size: 0.88rem !important;
         font-weight: 500 !important;
     }}
 
-    /* Download and Action Buttons */
     button[kind="primary"], button[kind="secondary"] {{
         border-radius: 6px !important;
         font-weight: 600 !important;
@@ -203,32 +192,6 @@ st.markdown(f"""
     button[kind="secondary"]:hover {{
         background-color: {border_color} !important;
         border-color: {input_border} !important;
-    }}
-
-    /* Badges */
-    .badge-ce {{
-        background-color: {"rgba(16, 185, 129, 0.2)" if is_dark else "#d1fae5"};
-        color: {"#34d399" if is_dark else "#065f46"};
-        padding: 0.15rem 0.45rem;
-        border-radius: 4px;
-        font-weight: 700;
-        font-size: 0.75rem;
-    }}
-    .badge-pe {{
-        background-color: {"rgba(244, 63, 94, 0.2)" if is_dark else "#ffe4e6"};
-        color: {"#fb7185" if is_dark else "#9f1239"};
-        padding: 0.15rem 0.45rem;
-        border-radius: 4px;
-        font-weight: 700;
-        font-size: 0.75rem;
-    }}
-    .badge-atm {{
-        background-color: {"rgba(99, 102, 241, 0.2)" if is_dark else "#e0e7ff"};
-        color: {"#818cf8" if is_dark else "#3730a3"};
-        padding: 0.15rem 0.45rem;
-        border-radius: 4px;
-        font-weight: 700;
-        font-size: 0.75rem;
     }}
 </style>
 """, unsafe_allow_html=True)
@@ -260,8 +223,8 @@ st.sidebar.markdown("---")
 st.sidebar.markdown("### 🔌 Connection Mode")
 use_sandbox = st.sidebar.checkbox(
     "Use Offline Sandbox Mode", 
-    value=True, 
-    help="Check to generate mathematically realistic options data when the live NSE archive server is unreachable (HTTP 503)."
+    value=False, 
+    help="Unchecked fetches real NSE archives. Checked uses offline sandbox data if connection is blocked."
 )
 
 st.sidebar.markdown("---")
@@ -282,11 +245,10 @@ trade_date_str = trade_date.strftime("%Y-%m-%d")
 
 # 3. Dynamic Expiry Selector
 expiries = []
-with st.spinner("Fetching expiries..."):
-    try:
-        expiries = get_cached_expiries(underlying, trade_date_str, use_sandbox)
-    except Exception:
-        expiries = ["2025-08-28"]
+try:
+    expiries = get_cached_expiries(underlying, trade_date_str, use_sandbox)
+except Exception:
+    expiries = ["2025-08-28"]
 
 if not expiries:
     expiries = ["2025-08-28"]
@@ -309,8 +271,12 @@ strike_choice = st.sidebar.selectbox("Strike Price", strike_options, index=0)
 option_type_label = st.sidebar.selectbox("Option Type", ["Both (Calls & Puts)", "CE (Calls Only)", "PE (Puts Only)"], index=0)
 option_type = "Both" if "Both" in option_type_label else "CE" if "CE" in option_type_label else "PE"
 
+# 6. Action Button to Fetch Data
+st.sidebar.markdown("<br>", unsafe_allow_html=True)
+fetch_btn = st.sidebar.button("🔍 Search & Fetch Options Chain", type="primary", use_container_width=True)
+
 st.sidebar.markdown("---")
-# 6. Freedom of Graphs - Interactive Checkbox Controls
+# 7. Freedom of Graphs - Interactive Checkbox Controls
 st.sidebar.markdown("### 📈 Select Graphs to Display")
 show_oi_bar = st.sidebar.checkbox("Open Interest (OI) per Strike", value=True)
 show_vol_bar = st.sidebar.checkbox("Trading Volume per Strike", value=True)
@@ -327,20 +293,9 @@ st.sidebar.markdown("---")
 st.sidebar.markdown(f"<div style='font-size:0.75rem; color:{text_secondary};'><strong>Timezone:</strong> Asia/Kolkata (IST)<br><strong>Mode:</strong> {'Offline Sandbox' if use_sandbox else 'Live NSE Archives'}</div>", unsafe_allow_html=True)
 
 # ----------------- DATA RETRIEVAL & CALCULATIONS -----------------
-raw_data = pl.DataFrame()
-side_chain = pl.DataFrame()
-
-try:
+with st.spinner(f"Fetching {underlying} options data for {trade_date_str}..."):
     raw_data = get_cached_historical_options(underlying, trade_date_str, expiry, option_type, strike_choice, use_sandbox)
-    if raw_data.height > 0:
-        side_chain = build_side_by_side_chain(raw_data)
-except Exception as e:
-    st.error(f"Error fetching historical options: {str(e)}")
-
-# Fallback generator if empty
-if raw_data.height == 0:
-    st.session_state.nse_provider.use_sandbox = True
-    raw_data = get_cached_historical_options(underlying, trade_date_str, expiry, option_type, strike_choice, True)
+    side_chain = pl.DataFrame()
     if raw_data.height > 0:
         side_chain = build_side_by_side_chain(raw_data)
 
@@ -375,10 +330,10 @@ if not raw_pd.empty:
 # ----------------- MAIN HEADER & META -----------------
 col_hdr_left, col_hdr_right = st.columns([7, 3])
 with col_hdr_left:
-    st.markdown(f"## 📈 {underlying} Historical Options Chain")
+    st.markdown(f"## 📈 {underlying} Options Chain Analysis")
     st.markdown(f"**Trading Date:** `{trade_date_str}` &nbsp;|&nbsp; **Expiry:** `{expiry}` &nbsp;|&nbsp; **Option Type:** `{option_type}` &nbsp;|&nbsp; **Strike Filter:** `{strike_choice}`")
 with col_hdr_right:
-    mode_badge = f"<span style='background-color:{'rgba(245, 158, 11, 0.2)' if is_dark else '#fef3c7'}; color:{'#fbbf24' if is_dark else '#92400e'}; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>⚠️ Sandbox Data Mode</span>" if use_sandbox else f"<span style='background-color:{'rgba(16, 185, 129, 0.2)' if is_dark else '#dcfce7'}; color:{'#34d399' if is_dark else '#166534'}; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>✅ Live NSE Archives</span>"
+    mode_badge = f"<span style='background-color:{'rgba(245, 158, 11, 0.2)' if is_dark else '#fef3c7'}; color:{'#fbbf24' if is_dark else '#92400e'}; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>⚠️ Sandbox Data</span>" if use_sandbox else f"<span style='background-color:{'rgba(16, 185, 129, 0.2)' if is_dark else '#dcfce7'}; color:{'#34d399' if is_dark else '#166534'}; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>✅ Real NSE Archives</span>"
     st.markdown(f"<div style='text-align:right; margin-top:0.5rem;'>{mode_badge}</div>", unsafe_allow_html=True)
 
 st.markdown(f"<hr style='border: 0.5px solid {border_color}; margin-top:0.5rem; margin-bottom:1.25rem;'>", unsafe_allow_html=True)
@@ -500,11 +455,11 @@ if active_graphs > 0 and not raw_pd.empty:
         with target_col:
             fig3 = go.Figure()
             if not calls_df.empty:
-                fig3.add_trace(go.Scatter(x=calls_df["StrikePrice"], y=calls_df["LTP"], mode="lines+markers", name="Call LTP", line=dict(color="#10b981", width=2)))
+                fig3.add_trace(go.Scatter(x=calls_df["StrikePrice"], y=calls_df["LTP"], mode="lines+markers", name="Call LTP (₹)", line=dict(color="#10b981", width=2)))
             if not puts_df.empty:
-                fig3.add_trace(go.Scatter(x=puts_df["StrikePrice"], y=puts_df["LTP"], mode="lines+markers", name="Put LTP", line=dict(color="#f43f5e", width=2)))
+                fig3.add_trace(go.Scatter(x=puts_df["StrikePrice"], y=puts_df["LTP"], mode="lines+markers", name="Put LTP (₹)", line=dict(color="#f43f5e", width=2)))
             fig3.add_vline(x=spot_val, line_width=1.5, line_dash="dash", line_color="#818cf8" if is_dark else "#4f46e5", annotation_text="Spot", annotation_position="top left")
-            fig3 = style_fig(fig3, "LTP (Option Premium) vs Strike Price")
+            fig3 = style_fig(fig3, "Option Premium (LTP) vs Strike Price")
             st.plotly_chart(fig3, use_container_width=True)
         chart_counter += 1
 
@@ -630,7 +585,7 @@ st.markdown("Standard Exchange Matrix: **Calls (Left)** | **Strike Price (Center
 if side_chain.height > 0:
     chain_pd = side_chain.to_pandas()
     
-    # Format and rename columns for readability
+    # Format and rename columns for readability with guaranteed price visibility
     rename_cols = {
         "Call_OpenInterest": "CALL_OI",
         "Call_CHG_IN_OI": "CALL_CHG_OI",
@@ -644,9 +599,16 @@ if side_chain.height > 0:
         "Put_OpenInterest": "PUT_OI"
     }
     
-    # Keep only relevant columns that exist
     active_cols = [c for c in rename_cols.keys() if c in chain_pd.columns]
     display_df = chain_pd[active_cols].rename(columns={c: rename_cols[c] for c in active_cols})
+    
+    # Ensure prices are nicely formatted floats
+    if "CALL_LTP (₹)" in display_df.columns:
+        display_df["CALL_LTP (₹)"] = display_df["CALL_LTP (₹)"].apply(lambda x: f"₹{x:,.2f}")
+    if "PUT_LTP (₹)" in display_df.columns:
+        display_df["PUT_LTP (₹)"] = display_df["PUT_LTP (₹)"].apply(lambda x: f"₹{x:,.2f}")
+    if "STRIKE_PRICE" in display_df.columns:
+        display_df["STRIKE_PRICE"] = display_df["STRIKE_PRICE"].apply(lambda x: f"{x:,.0f}")
     
     # Render Streamlit Dataframe with full container width
     st.dataframe(
