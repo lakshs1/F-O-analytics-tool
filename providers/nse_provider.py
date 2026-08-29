@@ -231,45 +231,65 @@ class NSEProvider(BaseProvider):
         if cache_key in self._cache:
             return self._cache[cache_key]
 
-        bhav_df = self._download_bhavcopy(from_date_str)
-        normalized = self._normalize_dataframe(bhav_df)
+        # Handle single-day vs multi-day date range
+        if from_date_str == to_date_str:
+            dates_to_query = [from_date_str]
+        else:
+            dates_to_query = []
+            cur_dt = from_dt
+            while cur_dt <= to_dt:
+                if cur_dt.weekday() < 5: # Mon-Fri
+                    dates_to_query.append(cur_dt.strftime("%Y-%m-%d"))
+                cur_dt += datetime.timedelta(days=1)
 
-        # Filter Symbol
-        filtered = normalized.filter(pl.col("Symbol") == underlying)
-
-        # Filter Instrument if applicable
-        if instrument and instrument != "All" and "Instrument" in filtered.columns:
-            # Map shorthand instruments (e.g. IDO -> OPTIDX, STO -> OPTSTK, IDF -> FUTIDX, STF -> FUTSTK)
-            inst_mapping = {
-                "OPTIDX": ["OPTIDX", "IDO"],
-                "OPTSTK": ["OPTSTK", "STO"],
-                "FUTIDX": ["FUTIDX", "IDF"],
-                "FUTSTK": ["FUTSTK", "STF"]
-            }
-            allowed_inst = inst_mapping.get(instrument, [instrument])
-            filtered = filtered.filter(pl.col("Instrument").is_in(allowed_inst))
-
-        # Filter Expiry
-        if expiry and "Expiry" in filtered.columns:
-            exp_formatted = self._parse_date(expiry).strftime("%Y-%m-%d")
-            filtered = filtered.filter(pl.col("Expiry") == exp_formatted)
-
-        # Filter Option Type
-        if option_type and option_type != "Both" and "OptionType" in filtered.columns:
-            filtered = filtered.filter(pl.col("OptionType") == option_type)
-
-        # Filter Strike
-        if strike and strike != "All" and "StrikePrice" in filtered.columns:
+        dfs = []
+        for d_str in dates_to_query:
             try:
-                s_val = float(strike)
-                filtered = filtered.filter(pl.col("StrikePrice") == s_val)
-            except ValueError:
+                bhav_df = self._download_bhavcopy(d_str)
+                normalized = self._normalize_dataframe(bhav_df)
+
+                # Filter Symbol
+                filtered = normalized.filter(pl.col("Symbol") == underlying)
+
+                # Filter Instrument if applicable
+                if instrument and instrument != "All" and "Instrument" in filtered.columns:
+                    inst_mapping = {
+                        "OPTIDX": ["OPTIDX", "IDO"],
+                        "OPTSTK": ["OPTSTK", "STO"],
+                        "FUTIDX": ["FUTIDX", "IDF"],
+                        "FUTSTK": ["FUTSTK", "STF"]
+                    }
+                    allowed_inst = inst_mapping.get(instrument, [instrument])
+                    filtered = filtered.filter(pl.col("Instrument").is_in(allowed_inst))
+
+                # Filter Expiry
+                if expiry and "Expiry" in filtered.columns:
+                    exp_formatted = self._parse_date(expiry).strftime("%Y-%m-%d")
+                    filtered = filtered.filter(pl.col("Expiry") == exp_formatted)
+
+                # Filter Option Type
+                if option_type and option_type != "Both" and "OptionType" in filtered.columns:
+                    filtered = filtered.filter(pl.col("OptionType") == option_type)
+
+                # Filter Strike
+                if strike and strike != "All" and "StrikePrice" in filtered.columns:
+                    try:
+                        s_val = float(strike)
+                        filtered = filtered.filter(pl.col("StrikePrice") == s_val)
+                    except ValueError:
+                        pass
+
+                if filtered.height > 0:
+                    dfs.append(filtered)
+            except Exception:
                 pass
 
-        if filtered.height > 0:
-            self._cache[cache_key] = filtered
+        if dfs:
+            result_df = pl.concat(dfs).sort("TradingDate")
+            self._cache[cache_key] = result_df
+            return result_df
 
-        return filtered
+        return pl.DataFrame()
 
     def get_historical_data(self, symbol: str, start_date: str, end_date: str) -> pl.DataFrame:
         """

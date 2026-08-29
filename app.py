@@ -212,9 +212,9 @@ def get_cached_expiries(underlying: str, trading_date: str) -> list:
 def get_cached_strikes(underlying: str, expiry: str, trading_date: str) -> list:
     return st.session_state.nse_provider.get_available_strikes(underlying, expiry, trading_date)
 
-# ----------------- SIDEBAR PARAMETERS -----------------
+# ----------------- SIDEBAR PARAMETERS (UNTOUCHED BASELINE) -----------------
 st.sidebar.markdown("---")
-st.sidebar.markdown("### 🔍 Query Parameters")
+st.sidebar.markdown("### 🔍 Baseline Session Query")
 
 # 1. Instrument Type
 instrument_type = st.sidebar.selectbox("Instrument", ["OPTIDX", "OPTSTK", "FUTIDX", "FUTSTK"], index=0)
@@ -227,8 +227,8 @@ underlying_options = [
 ]
 underlying = st.sidebar.selectbox("Underlying Symbol", underlying_options, index=0)
 
-# 3. Historical Trading Date Selector (Default to active NSE trading day: 2024-06-27)
-default_date = datetime.date(2024, 6, 27)
+# 3. Historical Trading Date Selector (Default: 2024-08-01)
+default_date = datetime.date(2024, 8, 1)
 trade_date = st.sidebar.date_input("Historical Trading Date", value=default_date)
 trade_date_str = trade_date.strftime("%Y-%m-%d")
 
@@ -241,7 +241,7 @@ except Exception as e:
     expiry_err = str(e)
 
 if not expiries:
-    expiries = ["2024-06-27"]
+    expiries = ["2024-08-08"]
 
 expiry = st.sidebar.selectbox("Contract Expiry Date", expiries, index=0)
 
@@ -283,9 +283,9 @@ show_price_range = st.sidebar.checkbox("Session Trading Range (High - Low)", val
 show_scatter_oi = st.sidebar.checkbox("Close Price vs OI Scatter", value=False)
 
 st.sidebar.markdown("---")
-st.sidebar.markdown(f"<div style='font-size:0.75rem; color:{text_secondary};'><strong>Source:</strong> National Stock Exchange of India<br><strong>Accuracy:</strong> 100% Authentic (No synthetic numbers)</div>", unsafe_allow_html=True)
+st.sidebar.markdown(f"<div style='font-size:0.75rem; color:{text_secondary};'><strong>Source:</strong> National Stock Exchange of India<br><strong>Data Model:</strong> 100% Authentic Exchange Records</div>", unsafe_allow_html=True)
 
-# ----------------- DATA RETRIEVAL & CALCULATIONS -----------------
+# ----------------- DATA RETRIEVAL (SINGLE-DAY BASELINE) -----------------
 raw_data = pl.DataFrame()
 fetch_error = None
 
@@ -308,7 +308,7 @@ raw_pd = raw_data.to_pandas() if raw_data.height > 0 else pd.DataFrame()
 # ----------------- MAIN HEADER & META -----------------
 col_hdr_left, col_hdr_right = st.columns([7, 3])
 with col_hdr_left:
-    st.markdown(f"## 📈 {underlying} ({instrument_type}) Historical Options")
+    st.markdown(f"## 📈 {underlying} ({instrument_type}) Historical Options Analytics")
     st.markdown(f"**Trading Date:** `{trade_date_str}` &nbsp;|&nbsp; **Expiry:** `{expiry}` &nbsp;|&nbsp; **Option Type:** `{option_type or 'N/A'}` &nbsp;|&nbsp; **Strike Filter:** `{strike_choice}`")
 with col_hdr_right:
     status_badge = "<span style='background-color:#dcfce7; color:#166534; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>✅ Authentic Exchange Data</span>" if fetch_error is None and not raw_pd.empty else "<span style='background-color:#fee2e2; color:#991b1b; padding:0.25rem 0.5rem; border-radius:4px; font-weight:600; font-size:0.8rem;'>⚠️ No Data for Date</span>"
@@ -320,15 +320,206 @@ if fetch_error:
     st.error(f"⚠️ {fetch_error}")
     st.info("💡 Tip: Make sure the selected trading date was a working business day on the NSE (Monday to Friday, excluding Indian market holidays).")
 
+# =========================================================================
+# 🌟 DEDICATED BIG GRAPH: CONTRACT PRICE FLUCTUATION & CANDLESTICK ANALYSIS
+# =========================================================================
+st.markdown("### 🕯️ Contract Price Fluctuation & Candlestick Analysis")
+st.markdown("Track multi-day price swings, volatility, and volume across a custom date range for an exact contract.")
+
+# Default range: 7 days prior up to the expiry date (or selected date)
+exp_dt_obj = None
+try:
+    exp_dt_obj = datetime.datetime.strptime(expiry, "%Y-%m-%d").date()
+except Exception:
+    exp_dt_obj = trade_date
+
+default_range_start = max(datetime.date(2024, 1, 1), trade_date - datetime.timedelta(days=7))
+default_range_end = exp_dt_obj
+
+c_range1, c_range2, c_range3, c_range4, c_range5 = st.columns([2, 2, 2, 2, 2])
+with c_range1:
+    range_from = st.date_input("Range Start (From Date)", value=default_range_start)
+    range_from_str = range_from.strftime("%Y-%m-%d")
+with c_range2:
+    range_to = st.date_input("Range End (To Date)", value=default_range_end)
+    range_to_str = range_to.strftime("%Y-%m-%d")
+with c_range3:
+    chart_style = st.selectbox("Chart Type", ["🕯️ Candlestick Chart", "📈 Line Chart (Close)", "📊 OHLC Bar Chart"], index=0)
+with c_range4:
+    # Pick a strike to track (defaults to middle strike or chosen strike)
+    if strikes:
+        default_idx = min(len(strikes) // 2, len(strikes) - 1)
+        tracking_strike = st.selectbox("Tracking Strike", [str(s) for s in strikes], index=default_idx)
+    else:
+        tracking_strike = "25000"
+with c_range5:
+    tracking_opt = st.selectbox("Contract Type", ["CE (Call Option)", "PE (Put Option)"], index=0)
+    tracking_opt_type = "CE" if "CE" in tracking_opt else "PE"
+
+# Fetch multi-day time-series for the exact contract
+range_df = pl.DataFrame()
+range_err = None
+
+with st.spinner(f"Fetching multi-day price fluctuations for {underlying} {tracking_strike} {tracking_opt_type} ({range_from_str} to {range_to_str})..."):
+    try:
+        range_df = get_cached_historical_options(
+            underlying=underlying,
+            from_date=range_from_str,
+            to_date=range_to_str,
+            instrument=instrument_type,
+            expiry=expiry,
+            option_type=tracking_opt_type,
+            strike=tracking_strike
+        )
+    except Exception as e:
+        range_err = str(e)
+
+range_pd = range_df.to_pandas() if range_df.height > 0 else pd.DataFrame()
+
+if not range_pd.empty:
+    # KPI Stats for Date Range
+    r_high = range_pd["High"].max()
+    r_low = range_pd["Low"].min()
+    r_start_price = range_pd["Open"].iloc[0]
+    r_end_price = range_pd["Close"].iloc[-1]
+    price_change_pct = ((r_end_price - r_start_price) / r_start_price * 100) if r_start_price and r_start_price > 0 else 0.0
+    r_vol_tot = range_pd["Contracts"].sum()
+    r_oi_start = range_pd["OpenInterest"].iloc[0]
+    r_oi_end = range_pd["OpenInterest"].iloc[-1]
+    net_oi_shift = (r_oi_end - r_oi_start) if r_oi_start is not None and r_oi_end is not None else 0.0
+
+    rc1, rc2, rc3, rc4, rc5 = st.columns(5)
+    with rc1:
+        st.markdown(f"""
+        <div class="stat-card">
+            <div class="stat-label">📈 Period High</div>
+            <div class="stat-value">₹{r_high:,.2f}</div>
+            <div class="stat-desc">Highest Trade in Range</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with rc2:
+        st.markdown(f"""
+        <div class="stat-card">
+            <div class="stat-label">📉 Period Low</div>
+            <div class="stat-value">₹{r_low:,.2f}</div>
+            <div class="stat-desc">Lowest Trade in Range</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with rc3:
+        chg_color = "#10b981" if price_change_pct >= 0 else "#f43f5e"
+        st.markdown(f"""
+        <div class="stat-card">
+            <div class="stat-label">⚡ Period Return</div>
+            <div class="stat-value" style="color:{chg_color} !important;">{price_change_pct:+.2f}%</div>
+            <div class="stat-desc">₹{r_start_price:,.2f} ➔ ₹{r_end_price:,.2f}</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with rc4:
+        st.markdown(f"""
+        <div class="stat-card">
+            <div class="stat-label">🔄 Period Volume</div>
+            <div class="stat-value">{r_vol_tot/1000000:.2f}M</div>
+            <div class="stat-desc">Total Contracts Traded</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with rc5:
+        oi_color = "#10b981" if net_oi_shift >= 0 else "#f43f5e"
+        st.markdown(f"""
+        <div class="stat-card">
+            <div class="stat-label">📊 Net OI Shift</div>
+            <div class="stat-value" style="color:{oi_color} !important;">{net_oi_shift/1000000:+.2f}M</div>
+            <div class="stat-desc">Build-up / Unwinding</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Render Large Fluctuation Chart (Candlestick / Line / OHLC)
+    from plotly.subplots import make_subplots
+    fig_big = make_subplots(
+        rows=2, cols=1, 
+        shared_xaxes=True, 
+        vertical_spacing=0.04, 
+        row_heights=[0.72, 0.28],
+        subplot_titles=(f"{underlying} {tracking_strike} {tracking_opt_type} Price Fluctuations", "Daily Contracts Traded (Volume)")
+    )
+
+    if "Candlestick" in chart_style:
+        fig_big.add_trace(go.Candlestick(
+            x=range_pd["TradingDate"],
+            open=range_pd["Open"],
+            high=range_pd["High"],
+            low=range_pd["Low"],
+            close=range_pd["Close"],
+            name="Price Candles",
+            increasing_line_color="#10b981",
+            decreasing_line_color="#f43f5e"
+        ), row=1, col=1)
+    elif "OHLC" in chart_style:
+        fig_big.add_trace(go.Ohlc(
+            x=range_pd["TradingDate"],
+            open=range_pd["Open"],
+            high=range_pd["High"],
+            low=range_pd["Low"],
+            close=range_pd["Close"],
+            name="OHLC Bars",
+            increasing_line_color="#10b981",
+            decreasing_line_color="#f43f5e"
+        ), row=1, col=1)
+    else:
+        fig_big.add_trace(go.Scatter(
+            x=range_pd["TradingDate"],
+            y=range_pd["Close"],
+            mode="lines+markers",
+            name="Close Price (₹)",
+            line=dict(color="#6366f1", width=3)
+        ), row=1, col=1)
+
+    # Volume Bar on Row 2
+    fig_big.add_trace(go.Bar(
+        x=range_pd["TradingDate"],
+        y=range_pd["Contracts"],
+        name="Contracts Traded",
+        marker_color="#818cf8" if is_dark else "#4f46e5",
+        opacity=0.85
+    ), row=2, col=1)
+
+    fig_big.update_layout(
+        template=plotly_template,
+        paper_bgcolor=chart_bg,
+        plot_bgcolor=chart_bg,
+        font=dict(family="Inter", color=text_primary),
+        height=480,
+        margin=dict(t=45, b=30, l=40, r=40),
+        xaxis=dict(gridcolor=grid_color, linecolor=border_color, rangeslider=dict(visible=False)),
+        xaxis2=dict(gridcolor=grid_color, linecolor=border_color),
+        yaxis=dict(title="Option Premium (₹)", gridcolor=grid_color, linecolor=border_color),
+        yaxis2=dict(title="Volume", gridcolor=grid_color, linecolor=border_color),
+        hoverlabel=dict(bgcolor=bg_card, font_size=12, font_family="JetBrains Mono", font_color=text_primary, bordercolor=border_color)
+    )
+
+    st.plotly_chart(fig_big, use_container_width=True)
+
+    # Time-series Records Dataframe Expander
+    with st.expander("📋 View Exact Multi-Day Fluctuation Records Table", expanded=False):
+        st.dataframe(range_pd, use_container_width=True, hide_index=True)
+else:
+    if range_err:
+        st.warning(f"Note: {range_err}")
+    else:
+        st.info("No trading sessions found for the specified range. Adjust 'Range Start' and 'Range End' to days when this contract was actively listed.")
+
+st.markdown(f"<hr style='border: 0.5px solid {border_color}; margin-top:1.5rem; margin-bottom:1.5rem;'>", unsafe_allow_html=True)
+
+# =========================================================================
+# 📋 SINGLE-DAY BASELINE OPTION CHAIN & EXPIRY SNAPSHOT
+# =========================================================================
 if not raw_pd.empty:
+    st.markdown(f"### 📋 {trade_date_str} Session Snapshot & Options Matrix")
     calls_df = raw_pd[raw_pd["OptionType"] == "CE"]
     puts_df = raw_pd[raw_pd["OptionType"] == "PE"]
 
-    # Authentic Settlement / ATM Strike
     settle_prices = raw_pd["SettlePrice"].dropna()
     settle_val = float(settle_prices.iloc[0]) if not settle_prices.empty and settle_prices.iloc[0] > 0 else None
 
-    # Derive total OI and Volume from genuine exchange columns
     total_call_oi = float(calls_df["OpenInterest"].sum()) if not calls_df.empty else 0.0
     total_put_oi = float(puts_df["OpenInterest"].sum()) if not puts_df.empty else 0.0
     total_oi = total_call_oi + total_put_oi
@@ -338,19 +529,17 @@ if not raw_pd.empty:
     total_put_vol = float(puts_df["Contracts"].sum()) if not puts_df.empty else 0.0
     total_vol = total_call_vol + total_put_vol
 
-    # Max Pain calculation from real exchange OI
     max_pain_strike = None
-    if not raw_pd.empty:
-        unique_strikes = sorted(raw_pd["StrikePrice"].unique())
-        total_loss_list = []
-        for test_strike in unique_strikes:
-            call_loss = calls_df.apply(lambda row: max(0.0, test_strike - row["StrikePrice"]) * row["OpenInterest"], axis=1).sum() if not calls_df.empty else 0
-            put_loss = puts_df.apply(lambda row: max(0.0, row["StrikePrice"] - test_strike) * row["OpenInterest"], axis=1).sum() if not puts_df.empty else 0
-            total_loss_list.append(call_loss + put_loss)
-        if total_loss_list:
-            max_pain_strike = unique_strikes[np.argmin(total_loss_list)]
+    unique_strikes = sorted(raw_pd["StrikePrice"].unique())
+    total_loss_list = []
+    for test_strike in unique_strikes:
+        call_loss = calls_df.apply(lambda row: max(0.0, test_strike - row["StrikePrice"]) * row["OpenInterest"], axis=1).sum() if not calls_df.empty else 0
+        put_loss = puts_df.apply(lambda row: max(0.0, row["StrikePrice"] - test_strike) * row["OpenInterest"], axis=1).sum() if not puts_df.empty else 0
+        total_loss_list.append(call_loss + put_loss)
+    if total_loss_list:
+        max_pain_strike = unique_strikes[np.argmin(total_loss_list)]
 
-    # ----------------- 1. COMPACT KPI SUMMARY CARDS -----------------
+    # 1. Summary Cards
     k1, k2, k3, k4, k5, k6 = st.columns(6)
     with k1:
         settle_display = f"₹{settle_val:,.2f}" if settle_val else "Available in Bhavcopy"
@@ -410,13 +599,12 @@ if not raw_pd.empty:
         </div>
         """, unsafe_allow_html=True)
 
-    # ----------------- 2. DYNAMIC GRAPHS AREA (BASED ON CHECKBOXES) -----------------
+    # 2. Dynamic Graphs Area
     active_graphs = sum([show_oi_bar, show_vol_bar, show_close_strike, show_chg_oi, show_pcr_gauge, show_max_pain, show_turnover, show_vol_donut, show_price_range, show_scatter_oi])
 
     if active_graphs > 0:
-        st.markdown("### 📊 Interactive Visual Analytics (Authentic Exchange Data)")
+        st.markdown("### 📊 Strike-wise Distribution Visual Analytics")
         
-        # Theme-Aware Plotly Configuration Helper
         def style_fig(fig, title, height=340):
             fig.update_layout(
                 title=dict(text=title, font=dict(family="Inter", size=14, color=text_primary)),
@@ -436,7 +624,7 @@ if not raw_pd.empty:
         g_col1, g_col2 = st.columns(2)
         chart_counter = 0
 
-        # Chart 1: Open Interest per Strike (Calls vs Puts)
+        # Chart 1: Open Interest per Strike
         if show_oi_bar:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -462,7 +650,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig2, use_container_width=True)
             chart_counter += 1
 
-        # Chart 3: Close Price vs Strike Price
+        # Chart 3: Close Price vs Strike
         if show_close_strike:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -475,7 +663,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig3, use_container_width=True)
             chart_counter += 1
 
-        # Chart 4: Change in Open Interest
+        # Chart 4: Change in OI
         if show_chg_oi and "ChangeInOI" in raw_pd.columns:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -530,7 +718,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig6, use_container_width=True)
             chart_counter += 1
 
-        # Chart 7: Turnover in ₹ Lakhs
+        # Chart 7: Turnover
         if show_turnover and "Turnover" in raw_pd.columns:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -543,7 +731,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig7, use_container_width=True)
             chart_counter += 1
 
-        # Chart 8: Call vs Put Volume Share (Donut)
+        # Chart 8: Donut Volume Share
         if show_vol_donut:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -557,7 +745,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig8, use_container_width=True)
             chart_counter += 1
 
-        # Chart 9: High-Low Price Range
+        # Chart 9: High-Low Range
         if show_price_range and "High" in raw_pd.columns and "Low" in raw_pd.columns:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -570,7 +758,7 @@ if not raw_pd.empty:
                 st.plotly_chart(fig9, use_container_width=True)
             chart_counter += 1
 
-        # Chart 10: Price vs OI Correlation Scatter
+        # Chart 10: Price vs OI Scatter
         if show_scatter_oi:
             target_col = g_col1 if chart_counter % 2 == 0 else g_col2
             with target_col:
@@ -583,11 +771,10 @@ if not raw_pd.empty:
                 st.plotly_chart(fig10, use_container_width=True)
             chart_counter += 1
 
-    # ----------------- 3. SIDE-BY-SIDE OPTIONS CHAIN TABLE -----------------
+    # 3. Side-by-Side Options Chain Table
     st.markdown("### 📋 Authentic Side-by-Side Option Chain Matrix")
     st.markdown("Source: **Official Exchange Records** (Calls Left | Strike Center | Puts Right)")
 
-    # Construct authentic chain from the fetched records
     if not calls_df.empty or not puts_df.empty:
         c_sub = calls_df[["StrikePrice", "OpenInterest", "ChangeInOI", "Contracts", "Close", "SettlePrice"]].rename(columns={
             "OpenInterest": "CALL_OI",
@@ -607,7 +794,6 @@ if not raw_pd.empty:
 
         chain_df = pd.merge(c_sub, p_sub, on="StrikePrice", how="outer").sort_values("StrikePrice")
         
-        # Order columns cleanly
         display_order = [
             "CALL_OI", "CALL_CHG_OI", "CALL_VOLUME", "CALL_CLOSE (₹)",
             "StrikePrice",
@@ -619,14 +805,13 @@ if not raw_pd.empty:
         if "StrikePrice" in chain_view.columns:
             chain_view = chain_view.rename(columns={"StrikePrice": "STRIKE_PRICE"})
 
-        # Render Table
         st.dataframe(
             chain_view,
             use_container_width=True,
             hide_index=True
         )
 
-    # ----------------- 4. RAW AUTHENTIC RECORDS & EXPORTERS -----------------
+    # 4. Raw Records & Exporters
     with st.expander("📂 View Raw Authentic Records & Export CSV", expanded=False):
         st.markdown("##### Authentic NSE Exchange Dataset")
         st.dataframe(raw_pd, use_container_width=True, hide_index=True)
