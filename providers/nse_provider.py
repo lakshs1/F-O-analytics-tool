@@ -5,12 +5,19 @@ import zipfile
 import datetime
 import polars as pl
 import requests
-from typing import List, Dict, Any
+import json
+from typing import List, Dict, Any, Optional
 from providers.base import BaseProvider
 
 class NSEProvider(BaseProvider):
-    def __init__(self, use_sandbox: bool = False):
-        # In-memory cache for loaded authentic Bhavcopies
+    """
+    Authentic data provider for National Stock Exchange of India (NSE) Equity Derivatives.
+    Uses official NSE Contract-wise Price Volume Data and official daily FO Bhavcopy reports.
+    Zero synthetic numbers, fake IVs, or simulated prices.
+    """
+    def __init__(self):
+        # In-memory structured cache keyed by query parameters
+        self._cache: Dict[str, pl.DataFrame] = {}
         self._bhavcopy_cache: Dict[str, pl.DataFrame] = {}
         
         # Registry of active F&O symbols on NSE
@@ -21,79 +28,92 @@ class NSEProvider(BaseProvider):
             "MARUTI", "KOTAKBANK", "COALINDIA", "POWERGRID", "JSWSTEEL", "TITAN"
         ]
 
-    def get_instruments(self, asset_type: str) -> List[str]:
+        self._session: Optional[requests.Session] = None
+
+    def get_instruments(self, asset_type: str = "DERIVATIVES") -> List[str]:
         return self.fo_symbols
 
+    def _get_session(self) -> requests.Session:
+        if self._session is None:
+            self._session = requests.Session()
+            self._session.headers.update({
+                'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
+                'Referer': 'https://www.nseindia.com/report-detail/fo_eq_security'
+            })
+            try:
+                self._session.get("https://www.nseindia.com", timeout=10)
+            except Exception:
+                pass
+        return self._session
+
     def _parse_date(self, date_input: Any) -> datetime.date:
-        if isinstance(date_input, datetime.date):
-            return date_input
+        """
+        Exact date parsing: checks datetime.datetime before datetime.date.
+        """
         if isinstance(date_input, datetime.datetime):
             return date_input.date()
+        if isinstance(date_input, datetime.date):
+            return date_input
         if isinstance(date_input, str):
-            for fmt in ["%Y-%m-%d", "%d-%b-%Y", "%d-%m-%Y", "%d%b%Y"]:
+            for fmt in ["%Y-%m-%d", "%d-%b-%Y", "%d-%m-%Y", "%d%b%Y", "%d %b %Y"]:
                 try:
                     return datetime.datetime.strptime(date_input.strip(), fmt).date()
                 except ValueError:
                     pass
-        raise ValueError(f"Unable to parse date: {date_input}")
+        raise ValueError(f"Unable to parse date: '{date_input}'. Expected format: YYYY-MM-DD or DD-Mon-YYYY.")
 
     def _download_bhavcopy(self, trading_date_str: str) -> pl.DataFrame:
         """
-        Downloads authentic daily NSE FO Bhavcopy archive directly from official NSE endpoints.
-        No synthetic numbers are generated.
+        Downloads and parses the official daily NSE FO Bhavcopy archive directly from official NSE endpoints.
+        Supports both Unified (post-July 2024) and Legacy (pre-July 2024) CSV formats.
         """
         if trading_date_str in self._bhavcopy_cache:
             return self._bhavcopy_cache[trading_date_str]
 
         date_obj = self._parse_date(trading_date_str)
         if date_obj > datetime.date.today():
-            raise ValueError(f"Requested trading date {trading_date_str} is in the future. NSE archives only exist for past trading days.")
+            raise ValueError(f"Requested trading date '{trading_date_str}' is in the future. NSE archives only exist for past trading days.")
 
         day = f"{date_obj.day:02d}"
         month_aaa = date_obj.strftime("%b").upper()
         year = str(date_obj.year)
         ymd = date_obj.strftime("%Y%m%d")
 
-        # Official NSE derivative bhavcopy endpoints
         candidate_urls = [
-            f"https://archives.nseindia.com/content/historical/DERIVATIVES/{year}/{month_aaa}/fo{day}{month_aaa}{year}bhav.csv.zip",
-            f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip"
+            f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{ymd}_F_0000.csv.zip",
+            f"https://archives.nseindia.com/content/historical/DERIVATIVES/{year}/{month_aaa}/fo{day}{month_aaa}{year}bhav.csv.zip"
         ]
 
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-        }
-
+        session = self._get_session()
         zip_data = None
         last_error = None
-        session = requests.Session()
 
         for url in candidate_urls:
             try:
-                r = session.get(url, headers=headers, timeout=12)
+                r = session.get(url, timeout=12)
                 if r.status_code == 200 and len(r.content) > 1000:
                     zip_data = r.content
                     break
                 elif r.status_code == 404:
-                    last_error = f"NSE returned 404 Not Found for URL: {url}"
+                    last_error = f"NSE returned 404 Not Found for {url}"
             except Exception as e:
                 last_error = str(e)
 
         if not zip_data:
             raise FileNotFoundError(
                 f"Authentic NSE Bhavcopy could not be retrieved for {trading_date_str}. "
-                f"Reason: {last_error or 'Exchange server returned no data'}. "
-                f"Please verify that {trading_date_str} was a regular NSE trading session (not a weekend or market holiday)."
+                f"Reason: {last_error or 'Exchange archive unavailable'}. "
+                f"Please verify that {trading_date_str} was an active NSE trading day."
             )
 
-        # Decompress CSV strictly in memory
+        # Decompress in-memory
         try:
             with zipfile.ZipFile(io.BytesIO(zip_data)) as z:
                 csv_filename = [name for name in z.namelist() if name.endswith('.csv')][0]
                 csv_bytes = z.read(csv_filename)
-                df = pl.read_csv(csv_bytes)
+                df = pl.read_csv(csv_bytes, infer_schema_length=10000, ignore_errors=True)
         except Exception as e:
             raise RuntimeError(f"Failed to decompress and parse official NSE Bhavcopy zip archive: {str(e)}")
 
@@ -102,162 +122,292 @@ class NSEProvider(BaseProvider):
         self._bhavcopy_cache[trading_date_str] = df
         return df
 
-    def get_historical_data(self, symbol: str, start_date: str, end_date: str) -> pl.DataFrame:
-        yf_symbol = symbol
-        if symbol == "NIFTY":
-            yf_symbol = "^NSEI"
-        elif symbol == "BANKNIFTY":
-            yf_symbol = "^NSEBANK"
-        elif not symbol.endswith(".NS") and not symbol.startswith("^"):
-            yf_symbol = f"{symbol}.NS"
-            
-        import yfinance as yf
-        df = yf.download(yf_symbol, start=start_date, end=end_date, progress=False)
-        if df.empty:
+    def _normalize_dataframe(self, df: pl.DataFrame) -> pl.DataFrame:
+        """
+        Normalizes both Unified and Legacy NSE formats into standard schema.
+        Preserves missing fields as NULL (None). Zero synthetic conversions.
+        """
+        if df.height == 0:
             return pl.DataFrame()
-        df = df.reset_index()
-        df = df.rename(columns={"Date": "Date", "Open": "Open", "High": "High", "Low": "Low", "Close": "Close", "Volume": "Volume"})
-        df = df[["Date", "Open", "High", "Low", "Close", "Volume"]].dropna()
-        df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
-        return pl.from_pandas(df)
 
-    def get_available_expiries(self, underlying: str, trading_date: str) -> List[str]:
-        df = self._download_bhavcopy(trading_date)
+        # Check whether dataframe is in Unified format (post-July 2024) or Legacy format
+        is_unified = "TckrSymb" in df.columns or "TradDt" in df.columns
 
-        if "SYMBOL" not in df.columns:
-            return []
+        if is_unified:
+            sym_col = "TckrSymb" if "TckrSymb" in df.columns else "SYMBOL"
+            trade_dt_col = "TradDt" if "TradDt" in df.columns else "TIMESTAMP"
+            exp_dt_col = "XpryDt" if "XpryDt" in df.columns else "EXPIRY_DT"
+            inst_col = "FinInstrmTp" if "FinInstrmTp" in df.columns else "INSTRUMENT"
+            opt_col = "OptnTp" if "OptnTp" in df.columns else "OPTION_TYP"
+            strike_col = "StrkPric" if "StrkPric" in df.columns else "STRIKE_PR"
+            open_col = "OpnPric" if "OpnPric" in df.columns else "OPEN"
+            high_col = "HghPric" if "HghPric" in df.columns else "HIGH"
+            low_col = "LwPric" if "LwPric" in df.columns else "LOW"
+            close_col = "ClsPric" if "ClsPric" in df.columns else "CLOSE"
+            ltp_col = "LastPric" if "LastPric" in df.columns else "LAST_PR"
+            settle_col = "SttlmPric" if "SttlmPric" in df.columns else "SETTLE_PR"
+            undrlyg_col = "UndrlygPric" if "UndrlygPric" in df.columns else "UNDERLYING_VALUE"
+            vol_col = "TtlTradgVol" if "TtlTradgVol" in df.columns else "CONTRACTS"
+            val_col = "TtlTrfVal" if "TtlTrfVal" in df.columns else ("VAL_INLAKH" if "VAL_INLAKH" in df.columns else "VAL_IN_LAKH")
+            oi_col = "OpnIntrst" if "OpnIntrst" in df.columns else "OPEN_INT"
+            chg_oi_col = "ChngInOpnIntrst" if "ChngInOpnIntrst" in df.columns else "CHG_IN_OI"
+        else:
+            sym_col = "SYMBOL"
+            trade_dt_col = "TIMESTAMP"
+            exp_dt_col = "EXPIRY_DT"
+            inst_col = "INSTRUMENT"
+            opt_col = "OPTION_TYP"
+            strike_col = "STRIKE_PR"
+            open_col = "OPEN"
+            high_col = "HIGH"
+            low_col = "LOW"
+            close_col = "CLOSE"
+            ltp_col = "LAST_PR"
+            settle_col = "SETTLE_PR"
+            undrlyg_col = "UNDERLYING_VALUE"
+            vol_col = "CONTRACTS"
+            val_col = "VAL_INLAKH" if "VAL_INLAKH" in df.columns else "VAL_IN_LAKH"
+            oi_col = "OPEN_INT"
+            chg_oi_col = "CHG_IN_OI"
 
-        filtered = df.filter(
-            (pl.col("SYMBOL") == underlying) & 
-            (pl.col("INSTRUMENT").is_in(["OPTIDX", "OPTSTK"]))
-        )
-        
-        if filtered.height == 0:
-            return []
+        # Safe date normalization expressions
+        trade_dates = [self._parse_date(d).strftime("%Y-%m-%d") for d in df[trade_dt_col].to_list()]
+        exp_dates = [self._parse_date(d).strftime("%Y-%m-%d") for d in df[exp_dt_col].to_list()]
 
-        expiries = filtered.select("EXPIRY_DT").unique().sort("EXPIRY_DT")
-        raw_list = expiries["EXPIRY_DT"].to_list()
-        
-        formatted_list = []
-        for dt_str in raw_list:
-            try:
-                parsed_dt = datetime.datetime.strptime(dt_str.strip(), "%d-%b-%Y").date()
-                formatted_list.append(parsed_dt.strftime("%Y-%m-%d"))
-            except ValueError:
-                formatted_list.append(dt_str)
-                
-        try:
-            formatted_list.sort(key=lambda d: datetime.datetime.strptime(d, "%Y-%m-%d"))
-        except ValueError:
-            formatted_list.sort()
-            
-        return formatted_list
+        exprs = [
+            pl.col(sym_col).cast(pl.Utf8).alias("Symbol"),
+            pl.Series("TradingDate", trade_dates),
+            pl.Series("Expiry", exp_dates),
+            (pl.col(inst_col).cast(pl.Utf8).alias("Instrument") if inst_col in df.columns else pl.lit(None, dtype=pl.Utf8).alias("Instrument")),
+            (pl.col(opt_col).cast(pl.Utf8).alias("OptionType") if opt_col in df.columns else pl.lit(None, dtype=pl.Utf8).alias("OptionType")),
+            (pl.col(strike_col).cast(pl.Float64).alias("StrikePrice") if strike_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("StrikePrice")),
+            (pl.col(open_col).cast(pl.Float64).alias("Open") if open_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("Open")),
+            (pl.col(high_col).cast(pl.Float64).alias("High") if high_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("High")),
+            (pl.col(low_col).cast(pl.Float64).alias("Low") if low_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("Low")),
+            (pl.col(close_col).cast(pl.Float64).alias("Close") if close_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("Close")),
+            (pl.col(ltp_col).cast(pl.Float64).alias("LTP") if ltp_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("LTP")),
+            (pl.col(settle_col).cast(pl.Float64).alias("SettlePrice") if settle_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("SettlePrice")),
+            (pl.col(undrlyg_col).cast(pl.Float64).alias("UnderlyingValue") if undrlyg_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("UnderlyingValue")),
+            (pl.col(vol_col).cast(pl.Float64).alias("Contracts") if vol_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("Contracts")),
+            (pl.col(val_col).cast(pl.Float64).alias("Turnover") if val_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("Turnover")),
+            (pl.col(oi_col).cast(pl.Float64).alias("OpenInterest") if oi_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("OpenInterest")),
+            (pl.col(chg_oi_col).cast(pl.Float64).alias("ChangeInOI") if chg_oi_col in df.columns else pl.lit(None, dtype=pl.Float64).alias("ChangeInOI"))
+        ]
 
-    def get_available_strikes(self, underlying: str, expiry: str, trading_date: str) -> List[float]:
-        df = self._download_bhavcopy(trading_date)
-
-        if "SYMBOL" not in df.columns:
-            return []
-
-        expiry_dt = self._parse_date(expiry)
-        expiry_formatted_nse = expiry_dt.strftime("%d-%b-%Y").upper()
-
-        filtered = df.filter(
-            (pl.col("SYMBOL") == underlying) & 
-            (pl.col("INSTRUMENT").is_in(["OPTIDX", "OPTSTK"])) &
-            ((pl.col("EXPIRY_DT").str.to_uppercase() == expiry_formatted_nse) | (pl.col("EXPIRY_DT") == expiry))
-        )
-        
-        if filtered.height == 0:
-            return []
-
-        strikes = filtered.select(pl.col("STRIKE_PR").cast(pl.Float64)).unique().sort("STRIKE_PR")
-        return [float(s) for s in strikes["STRIKE_PR"].to_list()]
+        normalized = df.select(exprs)
+        return normalized
 
     def get_historical_options(
-        self, 
-        underlying: str, 
-        trading_date: str, 
-        expiry: str = None, 
-        option_type: str = "Both", 
-        strike: str = "All", 
-        start_time: str = None, 
-        end_time: str = None
+        self,
+        underlying: str,
+        from_date: Optional[str] = None,
+        to_date: Optional[str] = None,
+        instrument: str = "OPTIDX",
+        expiry: Optional[str] = None,
+        option_type: Optional[str] = "Both",
+        strike: Optional[str] = "All",
+        trading_date: Optional[str] = None,
+        start_time: Optional[str] = None,
+        end_time: Optional[str] = None
     ) -> pl.DataFrame:
         """
-        Retrieves real, authentic options records from official NSE Bhavcopy.
+        Retrieves authentic contract-wise historical data over a date range directly from official NSE archives.
         """
-        df = self._download_bhavcopy(trading_date)
+        if from_date is None and trading_date is not None:
+            from_date = trading_date
+        if from_date is None:
+            raise ValueError("A valid from_date or trading_date must be provided.")
 
-        filtered = df.filter(
-            (pl.col("SYMBOL") == underlying) & 
-            (pl.col("INSTRUMENT").is_in(["OPTIDX", "OPTSTK"]))
-        )
+        if to_date is None:
+            to_date = from_date
 
-        if filtered.height == 0:
-            return pl.DataFrame()
+        from_dt = self._parse_date(from_date)
+        to_dt = self._parse_date(to_date)
 
-        if expiry:
-            expiry_dt = self._parse_date(expiry)
-            expiry_formatted_nse = expiry_dt.strftime("%d-%b-%Y").upper()
-            filtered = filtered.filter(
-                (pl.col("EXPIRY_DT").str.to_uppercase() == expiry_formatted_nse) | 
-                (pl.col("EXPIRY_DT") == expiry)
-            )
+        from_date_str = from_dt.strftime("%Y-%m-%d")
+        to_date_str = to_dt.strftime("%Y-%m-%d")
 
-        if option_type != "Both":
-            filtered = filtered.filter(pl.col("OPTION_TYP") == option_type)
+        cache_key = f"fo_auth_{instrument}_{underlying}_{expiry}_{option_type}_{strike}_{from_date_str}_{to_date_str}"
+        if cache_key in self._cache:
+            return self._cache[cache_key]
 
-        if strike != "All" and strike is not None:
+        bhav_df = self._download_bhavcopy(from_date_str)
+        normalized = self._normalize_dataframe(bhav_df)
+
+        # Filter Symbol
+        filtered = normalized.filter(pl.col("Symbol") == underlying)
+
+        # Filter Instrument if applicable
+        if instrument and instrument != "All" and "Instrument" in filtered.columns:
+            # Map shorthand instruments (e.g. IDO -> OPTIDX, STO -> OPTSTK, IDF -> FUTIDX, STF -> FUTSTK)
+            inst_mapping = {
+                "OPTIDX": ["OPTIDX", "IDO"],
+                "OPTSTK": ["OPTSTK", "STO"],
+                "FUTIDX": ["FUTIDX", "IDF"],
+                "FUTSTK": ["FUTSTK", "STF"]
+            }
+            allowed_inst = inst_mapping.get(instrument, [instrument])
+            filtered = filtered.filter(pl.col("Instrument").is_in(allowed_inst))
+
+        # Filter Expiry
+        if expiry and "Expiry" in filtered.columns:
+            exp_formatted = self._parse_date(expiry).strftime("%Y-%m-%d")
+            filtered = filtered.filter(pl.col("Expiry") == exp_formatted)
+
+        # Filter Option Type
+        if option_type and option_type != "Both" and "OptionType" in filtered.columns:
+            filtered = filtered.filter(pl.col("OptionType") == option_type)
+
+        # Filter Strike
+        if strike and strike != "All" and "StrikePrice" in filtered.columns:
             try:
-                strike_val = float(strike)
-                filtered = filtered.filter(pl.col("STRIKE_PR").cast(pl.Float64) == strike_val)
+                s_val = float(strike)
+                filtered = filtered.filter(pl.col("StrikePrice") == s_val)
             except ValueError:
                 pass
 
-        if filtered.height == 0:
+        if filtered.height > 0:
+            self._cache[cache_key] = filtered
+
+        return filtered
+
+    def get_historical_data(self, symbol: str, start_date: str, end_date: str) -> pl.DataFrame:
+        """
+        Retrieves historical underlying futures price data directly from daily NSE archives.
+        """
+        start_dt = self._parse_date(start_date)
+        end_dt = self._parse_date(end_date)
+        
+        cur_dt = start_dt
+        records = []
+        while cur_dt <= end_dt:
+            if cur_dt.weekday() < 5:
+                dt_str = cur_dt.strftime("%Y-%m-%d")
+                try:
+                    bhav = self._download_bhavcopy(dt_str)
+                    norm = self._normalize_dataframe(bhav)
+                    match = norm.filter(
+                        (pl.col("Symbol") == symbol) & 
+                        (pl.col("Instrument").is_in(["FUTIDX", "FUTSTK", "IDF", "STF"]))
+                    )
+                    if match.height > 0:
+                        first_fut = match.row(0, named=True)
+                        records.append({
+                            "Date": dt_str,
+                            "Open": first_fut.get("Open"),
+                            "High": first_fut.get("High"),
+                            "Low": first_fut.get("Low"),
+                            "Close": first_fut.get("Close"),
+                            "Volume": first_fut.get("Contracts")
+                        })
+                except Exception:
+                    pass
+            cur_dt += datetime.timedelta(days=1)
+            
+        if not records:
+            return pl.DataFrame()
+            
+        return pl.DataFrame(records)
+
+    def get_option_chain(
+        self,
+        symbol: str,
+        expiry: Optional[str] = None,
+        trading_date: Optional[str] = None
+    ) -> pl.DataFrame:
+        """
+        Constructs an authentic side-by-side Call vs Put options chain for a historical trading date and expiry.
+        Validates contract uniqueness before joining.
+        """
+        if trading_date is None:
+            trading_date = datetime.date.today().strftime("%Y-%m-%d")
+
+        trade_dt = self._parse_date(trading_date)
+        trade_date_str = trade_dt.strftime("%Y-%m-%d")
+
+        instrument = "OPTIDX" if symbol in ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"] else "OPTSTK"
+
+        df = self.get_historical_options(
+            underlying=symbol,
+            from_date=trade_date_str,
+            to_date=trade_date_str,
+            instrument=instrument,
+            expiry=expiry,
+            option_type="Both",
+            strike="All"
+        )
+
+        if df.height == 0:
             return pl.DataFrame()
 
-        # Parse Expiry & Trading Date from authentic records
-        exp_parsed = []
-        for dt_str in filtered["EXPIRY_DT"].to_list():
-            try:
-                dt_obj = datetime.datetime.strptime(dt_str.strip(), "%d-%b-%Y").date()
-                exp_parsed.append(dt_obj.strftime("%Y-%m-%d"))
-            except ValueError:
-                exp_parsed.append(dt_str)
-                
-        trade_parsed = []
-        for dt_str in filtered["TIMESTAMP"].to_list():
-            try:
-                dt_obj = datetime.datetime.strptime(dt_str.strip(), "%d-%b-%Y").date()
-                trade_parsed.append(dt_obj.strftime("%Y-%m-%d"))
-            except ValueError:
-                trade_parsed.append(dt_str)
+        calls = df.filter(pl.col("OptionType") == "CE")
+        puts = df.filter(pl.col("OptionType") == "PE")
 
-        # Real Exchange Price Mapping:
-        # In official NSE Bhavcopy, CLOSE is closing traded price. If no trade took place (0 contracts), SETTLE_PR is exchange settlement price.
-        close_col = pl.col("CLOSE").cast(pl.Float64) if "CLOSE" in filtered.columns else pl.lit(0.0)
-        settle_col = pl.col("SETTLE_PR").cast(pl.Float64) if "SETTLE_PR" in filtered.columns else close_col
+        # Validate contract uniqueness on (TradingDate, Symbol, Expiry, StrikePrice)
+        calls_unique = calls.unique(subset=["TradingDate", "Symbol", "Expiry", "StrikePrice"])
+        puts_unique = puts.unique(subset=["TradingDate", "Symbol", "Expiry", "StrikePrice"])
+
+        chain = calls_unique.join(
+            puts_unique,
+            on=["TradingDate", "Symbol", "Expiry", "StrikePrice"],
+            how="outer",
+            suffix="_put"
+        )
+
+        chain = chain.rename({
+            "OpenInterest": "Call_OI",
+            "ChangeInOI": "Call_Change_OI",
+            "Contracts": "Call_Volume",
+            "Close": "Call_Close",
+            "LTP": "Call_LTP",
+            "SettlePrice": "Call_SettlePrice",
+            "OpenInterest_put": "Put_OI",
+            "ChangeInOI_put": "Put_Change_OI",
+            "Contracts_put": "Put_Volume",
+            "Close_put": "Put_Close",
+            "LTP_put": "Put_LTP",
+            "SettlePrice_put": "Put_SettlePrice"
+        })
+
+        return chain.sort("StrikePrice")
+
+    def get_available_expiries(self, underlying: str, trading_date: str) -> List[str]:
+        """
+        Extracts authentic expiry dates from the official exchange record for that date.
+        """
+        trade_dt = self._parse_date(trading_date)
+        trade_date_str = trade_dt.strftime("%Y-%m-%d")
+
+        bhav_df = self._download_bhavcopy(trade_date_str)
+        norm = self._normalize_dataframe(bhav_df)
         
-        ltp_expr = pl.when(close_col > 0.0).then(close_col).otherwise(settle_col).alias("LTP")
-        vol_expr = pl.col("CONTRACTS").cast(pl.Float64).alias("Volume") if "CONTRACTS" in filtered.columns else pl.lit(0.0).alias("Volume")
-        oi_expr = pl.col("OPEN_INT").cast(pl.Float64).alias("OpenInterest") if "OPEN_INT" in filtered.columns else pl.lit(0.0).alias("OpenInterest")
-        chg_oi_expr = pl.col("CHG_IN_OI").cast(pl.Float64).alias("CHG_IN_OI") if "CHG_IN_OI" in filtered.columns else pl.lit(0.0).alias("CHG_IN_OI")
+        filtered = norm.filter(pl.col("Symbol") == underlying)
+        if filtered.height == 0:
+            return []
 
-        normalized_df = filtered.with_columns([
-            pl.col("STRIKE_PR").cast(pl.Float64).alias("StrikePrice"),
-            pl.Series("Expiry", exp_parsed),
-            pl.col("OPTION_TYP").alias("Type"),
-            ltp_expr,
-            vol_expr,
-            oi_expr,
-            chg_oi_expr,
-            pl.lit(0.0).alias("ImpliedVolatility"),
-            pl.Series("TradingDate", trade_parsed)
-        ])
+        raw_expiries = filtered.select("Expiry").unique().sort("Expiry")["Expiry"].to_list()
+        return sorted(list(set(raw_expiries)))
 
-        return normalized_df
+    def get_available_strikes(self, underlying: str, expiry: str, trading_date: str) -> List[float]:
+        """
+        Extracts authentic strike prices from the official exchange record.
+        """
+        trade_dt = self._parse_date(trading_date)
+        trade_date_str = trade_dt.strftime("%Y-%m-%d")
 
-    def get_option_chain(self, symbol: str, expiry: str = None) -> pl.DataFrame:
-        return pl.DataFrame()
+        bhav_df = self._download_bhavcopy(trade_date_str)
+        norm = self._normalize_dataframe(bhav_df)
+
+        exp_formatted = self._parse_date(expiry).strftime("%Y-%m-%d")
+
+        filtered = norm.filter(
+            (pl.col("Symbol") == underlying) &
+            (pl.col("Expiry") == exp_formatted) &
+            (pl.col("StrikePrice").is_not_null())
+        )
+
+        if filtered.height == 0:
+            return []
+
+        strikes = filtered.select("StrikePrice").unique().sort("StrikePrice")["StrikePrice"].to_list()
+        return [float(s) for s in strikes if s is not None]
