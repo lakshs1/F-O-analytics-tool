@@ -305,6 +305,13 @@ with st.spinner(f"Downloading authentic NSE records for {underlying} on {trade_d
 
 raw_pd = raw_data.to_pandas() if raw_data.height > 0 else pd.DataFrame()
 
+# Extract authentic settlement price if available
+settle_val = None
+if not raw_pd.empty and "SettlePrice" in raw_pd.columns:
+    settle_prices = raw_pd["SettlePrice"].dropna()
+    if not settle_prices.empty and float(settle_prices.iloc[0]) > 0:
+        settle_val = float(settle_prices.iloc[0])
+
 # ----------------- MAIN HEADER & META -----------------
 col_hdr_left, col_hdr_right = st.columns([7, 3])
 with col_hdr_left:
