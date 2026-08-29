@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>F&O Extremes Tracker Dashboard</title>
+    <!-- Google Fonts: Inter and Outfit -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-primary: #ffffff;
+            --bg-secondary: #ffffff;
+            --text-primary: #000000;
+            --text-secondary: #000000;
+            --border-color: #000000;
+            --primary-accent: #000000;
+            --primary-accent-hover: #111111;
+            --emerald-green: #008000;
+            --rose-red: #d90429;
+            --slate-gray: #000000;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-secondary);
+            color: var(--text-primary);
+            display: flex;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* SIDEBAR STYLING */
+        aside {
+            width: 280px;
+            background-color: var(--bg-primary);
+            border-right: 1px solid var(--border-color);
+            padding: 1.75rem;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+            z-index: 10;
+        }
+
+        .logo-container {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 2rem;
+        }
+
+        .logo-icon {
+            font-size: 1.5rem;
+        }
+
+        .logo-text {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 700;
+            font-size: 1.25rem;
+            letter-spacing: -0.02em;
+        }
+
+        .sidebar-section {
+            margin-bottom: 1.5rem;
+        }
+
+        .sidebar-section-title {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 0.75rem;
+        }
+
+        .input-group {
+            margin-bottom: 1rem;
+        }
+
+        .input-group label {
+            display: block;
+            font-size: 0.8rem;
+            font-weight: 700;
+            margin-bottom: 0.35rem;
+            color: var(--text-primary);
+        }
+
+        select, input[type="text"], input[type="date"] {
+            width: 100%;
+            padding: 0.5rem 0.75rem;
+            font-size: 0.85rem;
+            font-family: inherit;
+            border: 1px solid var(--border-color);
+            border-radius: 0px;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            outline: none;
+        }
+
+        select:focus, input[type="text"]:focus {
+            border-color: var(--primary-accent);
+        }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 0.65rem 1rem;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-align: center;
+            border-radius: 0px;
+            border: 1px solid #000000;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary {
+            background-color: var(--primary-accent);
+            color: #ffffff;
+        }
+
+        .btn-primary:hover {
+            background-color: #222222;
+        }
+
+        .btn-secondary {
+            background-color: #ffffff;
+            color: var(--text-primary);
+            border: 1px solid #000000;
+        }
+
+        .btn-secondary:hover {
+            background-color: #f1f5f9;
+        }
+
+        /* Drag & Drop Uploader */
+        .uploader-zone {
+            border: 1px dashed var(--border-color);
+            border-radius: 0px;
+            padding: 1rem;
+            text-align: center;
+            cursor: pointer;
+            background-color: #ffffff;
+            transition: all 0.2s;
+            margin-bottom: 1rem;
+        }
+
+        .uploader-zone:hover, .uploader-zone.dragover {
+            border-color: var(--primary-accent);
+            background-color: #f8fafc;
+        }
+
+        .uploader-text {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            line-height: 1.3;
+        }
+
+        /* MAIN CONTENT AREA */
+        main {
+            flex-grow: 1;
+            padding: 2rem;
+            max-width: 1300px;
+            margin: 0 auto;
+            width: 100%;
+            background-color: #ffffff;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+            border-bottom: 2px solid #000000;
+            padding-bottom: 1rem;
+        }
+
+        .header-title h1 {
+            font-family: 'Outfit', sans-serif;
+            font-weight: 800;
+            font-size: 1.85rem;
+            letter-spacing: -0.02em;
+        }
+
+        .header-title p {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 0.75rem;
+        }
+
+        /* KPI METRICS ROW */
+        .kpi-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.25rem;
+            margin-bottom: 2rem;
+        }
+
+        .kpi-card {
+            background-color: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 0px;
+            padding: 1.25rem;
+            box-shadow: none;
+        }
+
+        .kpi-title {
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .kpi-value {
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .kpi-desc {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+
+        /* CHART GRID */
+        .chart-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        @media (max-width: 900px) {
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .chart-card {
+            background-color: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 0px;
+            padding: 1.5rem;
+            box-shadow: none;
+        }
+
+        .chart-card h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 250px;
+            width: 100%;
+        }
+
+        /* DATA SECTION */
+        .data-card {
+            background-color: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 0px;
+            padding: 1.5rem;
+            box-shadow: none;
+        }
+
+        .data-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        .data-filters {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .data-filters input, .data-filters select {
+            width: auto;
+            min-width: 150px;
+        }
+
+        /* TABLE DESIGN */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 0.85rem;
+        }
+
+        th {
+            background-color: #ffffff;
+            color: #000000;
+            font-weight: 700;
+            padding: 0.75rem 1rem;
+            border-bottom: 2px solid #000000;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        th:hover {
+            color: #333333;
+        }
+
+        td {
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        tr:hover td {
+            background-color: #f8fafc;
+        }
+
+        /* BADGES */
+        .badge {
+            font-size: 0.75rem;
+            font-weight: 700;
+            display: inline-block;
+        }
+
+        .badge-bull {
+            color: var(--emerald-green);
+        }
+
+        .badge-bear {
+            color: var(--rose-red);
+        }
+
+        .badge-neutral {
+            color: var(--text-primary);
+        }
+
+        /* ONBOARDING TUTORIAL TOUR */
+        .tour-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.4);
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .tour-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .tour-modal {
+            background-color: #ffffff;
+            border: 2px solid #000000;
+            border-radius: 0px;
+            width: 90%;
+            max-width: 500px;
+            padding: 2rem;
+            box-shadow: none;
+            transform: scale(0.95);
+            transition: transform 0.3s;
+        }
+
+        .tour-overlay.active .tour-modal {
+            transform: scale(1);
+        }
+
+        .tour-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            border-bottom: 1px solid #000000;
+            padding-bottom: 0.5rem;
+        }
+
+        .tour-header h4 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.15rem;
+            color: #000000;
+        }
+
+        .tour-body {
+            font-size: 0.9rem;
+            line-height: 1.5;
+            color: #000000;
+            margin-bottom: 2rem;
+        }
+
+        .tour-body h5 {
+            font-size: 1.25rem;
+            margin-bottom: 0.5rem;
+            font-family: 'Outfit', sans-serif;
+        }
+
+        .tour-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .tour-steps-indicator {
+            font-size: 0.75rem;
+            color: #000000;
+            font-weight: 700;
+        }
+
+        .tour-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .tour-actions .btn {
+            width: auto;
+            padding: 0.5rem 1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- CONFIGURATION SIDEBAR -->
+    <aside id="sidebar-step">
+        <div class="logo-container">
+            <span class="logo-icon">📈</span>
+            <span class="logo-text">F&O Extremes</span>
+        </div>
+
+        <!-- CSV Loader Section -->
+        <div class="sidebar-section" id="uploader-step">
+            <h3 class="sidebar-section-title">📂 Data Import</h3>
+            <div class="uploader-zone" id="drop-zone">
+                <input type="file" id="csv-file-input" accept=".csv" style="display: none;">
+                <div class="uploader-text">
+                    <strong>Drop extremes CSV here</strong><br>
+                    or click to browse local files
+                </div>
+            </div>
+            <button class="btn btn-secondary" id="reset-data-btn" style="display: none; font-size:0.75rem; padding:0.4rem;">Reset to Demo Data</button>
+        </div>
+
+        <!-- Configuration Inputs -->
+        <div class="sidebar-section">
+            <h3 class="sidebar-section-title">⚙️ Filters & Specs</h3>
+            
+            <div class="input-group">
+                <label for="select-month">Target Month</label>
+                <select id="select-month">
+                    <option value="August 2026">August 2026</option>
+                    <option value="July 2026">July 2026</option>
+                    <option value="June 2026">June 2026</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label for="select-source">Data Source</label>
+                <select id="select-source">
+                    <option value="yfinance">Yahoo Finance</option>
+                    <option value="tradingview">TradingView</option>
+                </select>
+            </div>
+            
+            <div class="input-group">
+                <label for="select-watchlist">Watchlist Size</label>
+                <select id="select-watchlist">
+                    <option value="all">All Active Underlyings</option>
+                    <option value="core">Core Tickers (Top 10)</option>
+                </select>
+            </div>
+
+            <button class="btn btn-primary" id="run-analytics-btn">Apply Settings</button>
+        </div>
+    </aside>
+
+    <!-- MAIN INTERFACE MAIN AREA -->
+    <main>
+        <!-- Top Header -->
+        <header>
+            <div class="header-title">
+                <h1>F&O Extremes Analytics Hub</h1>
+                <p id="sub-header-desc">Analyzing Monthly High and Low price sequences for NSE F&O underlyings</p>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-secondary" id="start-tour-btn">🎓 Take Tutorial</button>
+            </div>
+        </header>
+
+        <!-- KPI Cards Row -->
+        <section class="kpi-row" id="kpis-step">
+            <!-- Card 1 -->
+            <div class="kpi-card">
+                <div class="kpi-title">📅 Target Period</div>
+                <div class="kpi-value" id="kpi-period">August 2026</div>
+                <div class="kpi-desc" id="kpi-period-dates">01-Aug-2026 to 29-Aug-2026</div>
+            </div>
+            <!-- Card 2 -->
+            <div class="kpi-card">
+                <div class="kpi-title">📊 Underlyings</div>
+                <div class="kpi-value" id="kpi-total">18</div>
+                <div class="kpi-desc">F&O contracts calculated</div>
+            </div>
+            <!-- Card 3 -->
+            <div class="kpi-card">
+                <div class="kpi-title">🟢 Bullish Sequence</div>
+                <div class="kpi-value" id="kpi-bullish">10 (55.6%)</div>
+                <div class="kpi-desc">Low occurred before High</div>
+            </div>
+            <!-- Card 4 -->
+            <div class="kpi-card">
+                <div class="kpi-title">🔴 Bearish Sequence</div>
+                <div class="kpi-value" id="kpi-bearish">8 (44.4%)</div>
+                <div class="kpi-desc">High occurred before Low</div>
+            </div>
+            <!-- Card 5 -->
+            <div class="kpi-card">
+                <div class="kpi-title">⏳ Avg Swing Duration</div>
+                <div class="kpi-value" id="kpi-duration">7.8 Days</div>
+                <div class="kpi-desc">Average trading days gap</div>
+            </div>
+        </section>
+
+        <!-- Charts Dashboard Grid -->
+        <section class="chart-grid" id="charts-step">
+            <!-- Bias Chart -->
+            <div class="chart-card">
+                <h3>Trend Sequence Bias Distribution</h3>
+                <div class="chart-wrapper">
+                    <canvas id="biasChart"></canvas>
+                </div>
+            </div>
+            <!-- Duration Chart -->
+            <div class="chart-card">
+                <h3>Trading Days Span Distribution</h3>
+                <div class="chart-wrapper">
+                    <canvas id="durationChart"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Records Table Card -->
+        <section class="data-card" id="table-step">
+            <div class="data-card-header">
+                <h3>Interactive Record Sheet</h3>
+                <div class="data-filters">
+                    <input type="text" id="search-ticker" placeholder="🔍 Search Ticker (e.g. TCS)...">
+                    <select id="filter-sequence">
+                        <option value="All">All Sequences</option>
+                        <option value="Bullish">Bullish Structure</option>
+                        <option value="Bearish">Bearish Structure</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable('Ticker')">Ticker ⇅</th>
+                            <th onclick="sortTable('Monthly High Price (₹)')">Monthly High (₹) ⇅</th>
+                            <th onclick="sortTable('High Date')">High Date ⇅</th>
+                            <th onclick="sortTable('Monthly Low Price (₹)')">Monthly Low (₹) ⇅</th>
+                            <th onclick="sortTable('Low Date')">Low Date ⇅</th>
+                            <th onclick="sortTable('Trading Days Between')">Trading Days ⇅</th>
+                            <th onclick="sortTable('Calendar Days Between')">Cal. Days ⇅</th>
+                            <th onclick="sortTable('Sequence')">Trend Sequence ⇅</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body">
+                        <!-- Populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- INTERACTIVE TUTORIAL TOUR MODAL OVERLAY -->
+    <div class="tour-overlay" id="tour-overlay">
+        <div class="tour-modal">
+            <div class="tour-header">
+                <h4>🎓 Interactive Guided Tour</h4>
+                <button id="skip-tour-x" style="background:none;border:none;font-size:1.1rem;cursor:pointer;color:var(--text-secondary);">✕</button>
+            </div>
+            <div class="tour-body" id="tour-body-content">
+                <!-- Populated dynamically by tour JS -->
+            </div>
+            <div class="tour-footer">
+                <span class="tour-steps-indicator" id="tour-step-indicator">Step 1 of 5</span>
+                <div class="tour-actions">
+                    <button class="btn btn-secondary" id="tour-back-btn">Back</button>
+                    <button class="btn btn-primary" id="tour-next-btn">Next</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Pre-loaded realistic mockup datasets for August 2026
+        const demoData = [
+            { "Ticker": "RELIANCE", "Monthly High Price (₹)": 3120.45, "High Date": "2026-08-25", "Monthly Low Price (₹)": 2980.10, "Low Date": "2026-08-04", "Trading Days Between": 15, "Calendar Days Between": 21, "Sequence": "Low occurred before High" },
+            { "Ticker": "TCS", "Monthly High Price (₹)": 4450.00, "High Date": "2026-08-21", "Monthly Low Price (₹)": 4180.50, "Low Date": "2026-08-03", "Trading Days Between": 14, "Calendar Days Between": 18, "Sequence": "Low occurred before High" },
+            { "Ticker": "HDFCBANK", "Monthly High Price (₹)": 1685.20, "High Date": "2026-08-02", "Monthly Low Price (₹)": 1590.40, "Low Date": "2026-08-28", "Trading Days Between": 19, "Calendar Days Between": 26, "Sequence": "High occurred before Low" },
+            { "Ticker": "ICICIBANK", "Monthly High Price (₹)": 1210.35, "High Date": "2026-08-24", "Monthly Low Price (₹)": 1135.00, "Low Date": "2026-08-05", "Trading Days Between": 13, "Calendar Days Between": 19, "Sequence": "Low occurred before High" },
+            { "Ticker": "INFY", "Monthly High Price (₹)": 1890.00, "High Date": "2026-08-26", "Monthly Low Price (₹)": 1740.25, "Low Date": "2026-08-03", "Trading Days Between": 17, "Calendar Days Between": 23, "Sequence": "Low occurred before High" },
+            { "Ticker": "SBIN", "Monthly High Price (₹)": 875.40, "High Date": "2026-08-07", "Monthly Low Price (₹)": 810.00, "Low Date": "2026-08-25", "Trading Days Between": 12, "Calendar Days Between": 18, "Sequence": "High occurred before Low" },
+            { "Ticker": "BHARTIARTL", "Monthly High Price (₹)": 1480.90, "High Date": "2026-08-27", "Monthly Low Price (₹)": 1390.00, "Low Date": "2026-08-06", "Trading Days Between": 15, "Calendar Days Between": 21, "Sequence": "Low occurred before High" },
+            { "Ticker": "ITC", "Monthly High Price (₹)": 510.50, "High Date": "2026-08-11", "Monthly Low Price (₹)": 482.15, "Low Date": "2026-08-28", "Trading Days Between": 13, "Calendar Days Between": 17, "Sequence": "High occurred before Low" },
+            { "Ticker": "LT", "Monthly High Price (₹)": 3720.00, "High Date": "2026-08-20", "Monthly Low Price (₹)": 3510.40, "Low Date": "2026-08-04", "Trading Days Between": 12, "Calendar Days Between": 16, "Sequence": "Low occurred before High" },
+            { "Ticker": "TATAMOTORS", "Monthly High Price (₹)": 1050.25, "High Date": "2026-08-03", "Monthly Low Price (₹)": 940.60, "Low Date": "2026-08-27", "Trading Days Between": 18, "Calendar Days Between": 24, "Sequence": "High occurred before Low" },
+            { "Ticker": "AXISBANK", "Monthly High Price (₹)": 1195.40, "High Date": "2026-08-06", "Monthly Low Price (₹)": 1098.20, "Low Date": "2026-08-26", "Trading Days Between": 14, "Calendar Days Between": 20, "Sequence": "High occurred before Low" },
+            { "Ticker": "WIPRO", "Monthly High Price (₹)": 560.80, "High Date": "2026-08-27", "Monthly Low Price (₹)": 518.50, "Low Date": "2026-08-04", "Trading Days Between": 17, "Calendar Days Between": 23, "Sequence": "Low occurred before High" },
+            { "Ticker": "SUNPHARMA", "Monthly High Price (₹)": 1730.00, "High Date": "2026-08-19", "Monthly Low Price (₹)": 1610.00, "Low Date": "2026-08-03", "Trading Days Between": 12, "Calendar Days Between": 16, "Sequence": "Low occurred before High" },
+            { "Ticker": "MARUTI", "Monthly High Price (₹)": 12850.00, "High Date": "2026-08-04", "Monthly Low Price (₹)": 12050.00, "Low Date": "2026-08-25", "Trading Days Between": 15, "Calendar Days Between": 21, "Sequence": "High occurred before Low" },
+            { "Ticker": "KOTAKBANK", "Monthly High Price (₹)": 1845.00, "High Date": "2026-08-02", "Monthly Low Price (₹)": 1720.50, "Low Date": "2026-08-26", "Trading Days Between": 17, "Calendar Days Between": 24, "Sequence": "High occurred before Low" },
+            { "Ticker": "COALINDIA", "Monthly High Price (₹)": 542.10, "High Date": "2026-08-25", "Monthly Low Price (₹)": 498.00, "Low Date": "2026-08-04", "Trading Days Between": 15, "Calendar Days Between": 21, "Sequence": "Low occurred before High" },
+            { "Ticker": "POWERGRID", "Monthly High Price (₹)": 348.00, "High Date": "2026-08-24", "Monthly Low Price (₹)": 312.45, "Low Date": "2026-08-03", "Trading Days Between": 15, "Calendar Days Between": 21, "Sequence": "Low occurred before High" },
+            { "Ticker": "TITAN", "Monthly High Price (₹)": 3520.00, "High Date": "2026-08-05", "Monthly Low Price (₹)": 3280.00, "Low Date": "2026-08-27", "Trading Days Between": 16, "Calendar Days Between": 22, "Sequence": "High occurred before Low" }
+        ];
+
+        let activeData = [...demoData];
+        let sortColumn = null;
+        let sortAsc = true;
+
+        // Chart instances
+        let biasChartInstance = null;
+        let durationChartInstance = null;
+
+        // Initialize App
+        window.addEventListener('DOMContentLoaded', () => {
+            renderDashboard();
+            initUploader();
+            initTour();
+        });
+
+        // Parse and Render Dashboard metrics, charts, and tables
+        function renderDashboard() {
+            // Update KPIs
+            const total = activeData.length;
+            const bullish = activeData.filter(d => d.Sequence.includes("Low occurred")).length;
+            const bearish = activeData.filter(d => d.Sequence.includes("High occurred")).length;
+            const neutral = total - bullish - bearish;
+            
+            const bullishPct = total > 0 ? ((bullish / total) * 100).toFixed(1) : 0;
+            const bearishPct = total > 0 ? ((bearish / total) * 100).toFixed(1) : 0;
+            
+            const sumDuration = activeData.reduce((acc, curr) => acc + parseInt(curr["Trading Days Between"] || 0), 0);
+            const avgDuration = total > 0 ? (sumDuration / total).toFixed(1) : 0;
+
+            document.getElementById('kpi-total').textContent = total;
+            document.getElementById('kpi-bullish').textContent = `${bullish} (${bullishPct}%)`;
+            document.getElementById('kpi-bearish').textContent = `${bearish} (${bearishPct}%)`;
+            document.getElementById('kpi-duration').textContent = `${avgDuration} Days`;
+
+            // Render Table
+            renderTable();
+
+            // Render Charts
+            renderCharts(bullish, bearish, neutral);
+        }
+
+        // Render data rows in table
+        function renderTable() {
+            const tbody = document.getElementById('table-body');
+            const searchVal = document.getElementById('search-ticker').value.toUpperCase().trim();
+            const filterSeq = document.getElementById('filter-sequence').value;
+
+            // Filter
+            let filtered = activeData.filter(row => {
+                const matchesSearch = row.Ticker.toUpperCase().includes(searchVal);
+                let matchesSeq = true;
+                if (filterSeq === "Bullish") {
+                    matchesSeq = row.Sequence.includes("Low occurred");
+                } else if (filterSeq === "Bearish") {
+                    matchesSeq = row.Sequence.includes("High occurred");
+                }
+                return matchesSearch && matchesSeq;
+            });
+
+            // Sort
+            if (sortColumn) {
+                filtered.sort((a, b) => {
+                    let valA = a[sortColumn];
+                    let valB = b[sortColumn];
+
+                    if (typeof valA === 'string' && valA.includes('-')) {
+                        // date sort
+                        valA = new Date(valA);
+                        valB = new Date(valB);
+                    } else if (typeof valA === 'string') {
+                        valA = valA.toUpperCase();
+                        valB = valB.toUpperCase();
+                    }
+
+                    if (valA < valB) return sortAsc ? -1 : 1;
+                    if (valA > valB) return sortAsc ? 1 : -1;
+                    return 0;
+                });
+            }
+
+            // Build html
+            tbody.innerHTML = filtered.map(row => {
+                const isBull = row.Sequence.includes("Low occurred");
+                const badgeClass = isBull ? "badge-bull" : "badge-bear";
+                const badgeText = isBull ? "🟢 Bullish (L → H)" : "🔴 Bearish (H → L)";
+                
+                return `
+                    <tr>
+                        <td><strong>${row.Ticker}</strong></td>
+                        <td>₹${parseFloat(row["Monthly High Price (₹)"]).toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
+                        <td>${row["High Date"]}</td>
+                        <td>₹${parseFloat(row["Monthly Low Price (₹)"]).toLocaleString('en-IN', {minimumFractionDigits: 2})}</td>
+                        <td>${row["Low Date"]}</td>
+                        <td>${row["Trading Days Between"]}</td>
+                        <td>${row["Calendar Days Between"]}</td>
+                        <td><span class="badge ${badgeClass}">${badgeText}</span></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Table Sort trigger
+        function sortTable(columnName) {
+            if (sortColumn === columnName) {
+                sortAsc = !sortAsc;
+            } else {
+                sortColumn = columnName;
+                sortAsc = true;
+            }
+            renderTable();
+        }
+
+        // Search & Filter listeners
+        document.getElementById('search-ticker').addEventListener('input', renderTable);
+        document.getElementById('filter-sequence').addEventListener('change', renderTable);
+
+        // Chart.js rendering
+        function renderCharts(bullish, bearish, neutral) {
+            // Destroy existing charts
+            if (biasChartInstance) biasChartInstance.destroy();
+            if (durationChartInstance) durationChartInstance.destroy();
+
+            // 1. Doughnut Bias Chart
+            const ctx1 = document.getElementById('biasChart').getContext('2d');
+            biasChartInstance = new Chart(ctx1, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Bullish (Low → High)', 'Bearish (High → Low)', 'Neutral (Same Day)'],
+                    datasets: [{
+                        data: [bullish, bearish, neutral],
+                        backgroundColor: ['#008000', '#d90429', '#000000'],
+                        borderColor: '#ffffff',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                boxWidth: 12,
+                                font: { family: 'Inter', size: 11, weight: 'bold' },
+                                color: '#000000'
+                            }
+                        }
+                    },
+                    cutout: '65%'
+                }
+            });
+
+            // 2. Bar Histogram Chart for Durations
+            const spanCounts = {};
+            activeData.forEach(d => {
+                const days = d["Trading Days Between"];
+                spanCounts[days] = (spanCounts[days] || 0) + 1;
+            });
+
+            const labels = Object.keys(spanCounts).sort((a, b) => parseInt(a) - parseInt(b));
+            const datasetValues = labels.map(l => spanCounts[l]);
+
+            const ctx2 = document.getElementById('durationChart').getContext('2d');
+            durationChartInstance = new Chart(ctx2, {
+                type: 'bar',
+                data: {
+                    labels: labels.map(l => `${l} Days`),
+                    datasets: [{
+                        label: 'Underlying Stocks count',
+                        data: datasetValues,
+                        backgroundColor: '#000000',
+                        borderRadius: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { family: 'Inter', size: 10, weight: 'bold' }, color: '#000000' }
+                        },
+                        y: {
+                            grid: { color: '#e2e8f0' },
+                            ticks: { stepSize: 1, font: { family: 'Inter', size: 10, weight: 'bold' }, color: '#000000' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // CSV parsing and Uploader logic
+        function initUploader() {
+            const dropZone = document.getElementById('drop-zone');
+            const fileInput = document.getElementById('csv-file-input');
+            const resetBtn = document.getElementById('reset-data-btn');
+
+            dropZone.addEventListener('click', () => fileInput.click());
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('dragover');
+            });
+
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('dragover');
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('dragover');
+                if (e.dataTransfer.files.length) {
+                    parseCSV(e.dataTransfer.files[0]);
+                }
+            });
+
+            fileInput.addEventListener('change', (e) => {
+                if (fileInput.files.length) {
+                    parseCSV(fileInput.files[0]);
+                }
+            });
+
+            resetBtn.addEventListener('click', () => {
+                activeData = [...demoData];
+                document.getElementById('kpi-period').textContent = "August 2026";
+                document.getElementById('kpi-period-dates').textContent = "01-Aug-2026 to 29-Aug-2026";
+                document.getElementById('sub-header-desc').textContent = "Analyzing Monthly High and Low price sequences for NSE F&O underlyings";
+                resetBtn.style.display = "none";
+                renderDashboard();
+            });
+        }
+
+        function parseCSV(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const rows = text.split('\n').map(line => {
+                    // Match commas while ignoring commas inside quotation marks if any
+                    return line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(cell => cell.replace(/^"|"$/g, '').trim());
+                }).filter(r => r.length > 1 && r[0] !== "");
+
+                if (rows.length < 2) {
+                    alert("Error: File contains insufficient records.");
+                    return;
+                }
+
+                const headers = rows[0];
+                const dataRows = rows.slice(1);
+
+                // Map row columns to standard objects
+                const parsed = dataRows.map(row => {
+                    const obj = {};
+                    headers.forEach((h, idx) => {
+                        obj[h] = row[idx];
+                    });
+                    return obj;
+                });
+
+                // Validate headers
+                const required = ["Ticker", "Monthly High Price (₹)", "High Date", "Monthly Low Price (₹)", "Low Date", "Trading Days Between", "Calendar Days Between", "Sequence"];
+                const missing = required.filter(r => !headers.includes(r));
+                
+                if (missing.length > 0) {
+                    alert(`Error: Invalid file structure. Missing headers: ${missing.join(', ')}`);
+                    return;
+                }
+
+                // Load parsed data into active data
+                activeData = parsed.map(p => ({
+                    "Ticker": p["Ticker"],
+                    "Monthly High Price (₹)": parseFloat(p["Monthly High Price (₹)"]) || 0.0,
+                    "High Date": p["High Date"],
+                    "Monthly Low Price (₹)": parseFloat(p["Monthly Low Price (₹)"]) || 0.0,
+                    "Low Date": p["Low Date"],
+                    "Trading Days Between": parseInt(p["Trading Days Between"]) || 0,
+                    "Calendar Days Between": parseInt(p["Calendar Days Between"]) || 0,
+                    "Sequence": p["Sequence"]
+                }));
+
+                // Update period descriptors if dates exist
+                if (activeData.length > 0) {
+                    const firstDateStr = activeData[0]["High Date"];
+                    if (firstDateStr && firstDateStr.includes('-')) {
+                        const sampleDate = new Date(firstDateStr);
+                        const monthLabel = sampleDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+                        document.getElementById('kpi-period').textContent = monthLabel;
+                        document.getElementById('kpi-period-dates').textContent = `Loaded report date: ${firstDateStr}`;
+                    }
+                    document.getElementById('sub-header-desc').textContent = `Visualizing imported report: ${file.name}`;
+                }
+
+                document.getElementById('reset-data-btn').style.display = "block";
+                renderDashboard();
+            };
+            reader.readAsText(file);
+        }
+
+        // Apply settings config click
+        document.getElementById('run-analytics-btn').addEventListener('click', () => {
+            const month = document.getElementById('select-month').value;
+            const source = document.getElementById('select-source').value;
+            const watchlist = document.getElementById('select-watchlist').value;
+
+            document.getElementById('kpi-period').textContent = month;
+            
+            if (watchlist === "core") {
+                activeData = demoData.slice(0, 10);
+            } else {
+                activeData = [...demoData];
+            }
+            renderDashboard();
+        });
+
+
+        // ONBOARDING GUIDED TOUR LOGIC
+        const tourSteps = [
+            {
+                elementId: null,
+                title: "👋 Welcome to the F&O Extremes Dashboard",
+                desc: "This dashboard helps traders analyze Monthly High and Low price distribution, extreme sequence structures (Bullish vs Bearish swings), and duration periods. Let's take a quick 1-minute tour to see how to use all the features!"
+            },
+            {
+                elementId: "sidebar-step",
+                title: "⚙️ Configuration Sidebar",
+                desc: "Here you can adjust analytics configurations. Select your target months, switch between Yahoo Finance and TradingView parameters, and restrict your watchlist scope."
+            },
+            {
+                elementId: "uploader-step",
+                title: "📂 Custom Report Uploader",
+                desc: "Have custom CSV exports calculated from our Python backend script? Simply drag and drop the CSV file here to update the entire dashboard with your live data in real-time."
+            },
+            {
+                elementId: "kpis-step",
+                title: "📊 Core Metrics & Market Bias",
+                desc: "Examine key analytical parameters, including the percentage of stocks marking their lows before their highs (Bullish Bias) versus highs before lows (Bearish Bias), and average duration days between extremes."
+            },
+            {
+                elementId: "charts-step",
+                title: "📈 Visual Analytics Hub",
+                desc: "Visualize distributions immediately. The Bias Distribution doughnut chart shows overall market sentiment, while the Trading Days Span bar chart tracks Gann cycle speed intervals between price milestones."
+            },
+            {
+                elementId: "table-step",
+                title: "📋 Interactive Record Sheet",
+                desc: "Review and inspect all raw processed records. You can search instantly for specific ticker symbols, filter list contents by market structure bias, or sort fields dynamically by clicking column headers."
+            }
+        ];
+
+        let currentTourIndex = 0;
+
+        function initTour() {
+            const overlay = document.getElementById('tour-overlay');
+            const startBtn = document.getElementById('start-tour-btn');
+            const skipBtn = document.getElementById('skip-tour-x');
+            const nextBtn = document.getElementById('tour-next-btn');
+            const backBtn = document.getElementById('tour-back-btn');
+
+            // Trigger automatically if user hasn't skipped it in the past
+            if (!localStorage.getItem('fno_tour_completed')) {
+                showTourStep(0);
+            }
+
+            startBtn.addEventListener('click', () => {
+                showTourStep(0);
+            });
+
+            skipBtn.addEventListener('click', () => {
+                closeTour();
+            });
+
+            nextBtn.addEventListener('click', () => {
+                if (currentTourIndex < tourSteps.length - 1) {
+                    showTourStep(currentTourIndex + 1);
+                } else {
+                    closeTour();
+                }
+            });
+
+            backBtn.addEventListener('click', () => {
+                if (currentTourIndex > 0) {
+                    showTourStep(currentTourIndex - 1);
+                }
+            });
+        }
+
+        function showTourStep(index) {
+            currentTourIndex = index;
+            const overlay = document.getElementById('tour-overlay');
+            const bodyContent = document.getElementById('tour-body-content');
+            const stepIndicator = document.getElementById('tour-step-indicator');
+            const nextBtn = document.getElementById('tour-next-btn');
+            const backBtn = document.getElementById('tour-back-btn');
+
+            const step = tourSteps[index];
+
+            // Render content
+            bodyContent.innerHTML = `
+                <h5>${step.title}</h5>
+                <p>${step.desc}</p>
+            `;
+
+            // Adjust navigation indicator and buttons
+            stepIndicator.textContent = `Step ${index + 1} of ${tourSteps.length}`;
+            backBtn.style.visibility = index === 0 ? "hidden" : "visible";
+            nextBtn.textContent = index === tourSteps.length - 1 ? "Finish" : "Next";
+
+            // Add overlay class to show modal
+            overlay.classList.add('active');
+
+            // Highlight target element if specified
+            document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
+            if (step.elementId) {
+                const target = document.getElementById(step.elementId);
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    // Highlight with inline border flash styling
+                    target.style.transition = "outline 0.3s";
+                    target.style.outline = "3px solid var(--primary-accent)";
+                    // Save reference to clean up later
+                    setTimeout(() => {
+                        target.style.outline = "none";
+                    }, 2500);
+                }
+            }
+        }
+
+        function closeTour() {
+            const overlay = document.getElementById('tour-overlay');
+            overlay.classList.remove('active');
+            localStorage.setItem('fno_tour_completed', 'true');
+        }
+    </script>
+</body>
+</html>
